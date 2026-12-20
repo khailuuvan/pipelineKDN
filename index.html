@@ -1,0 +1,3421 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" id="meta-theme-color" content="#14532d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="Tuyến Ống Khí Biển" />
+  <title>Bản đồ tuyến ống dẫn khí biển PVGAS</title>
+  <meta name="description" content="Bản đồ cảnh báo an toàn hành lang 09 tuyến ống dẫn khí biển PV GAS – vùng an toàn 500m, hành lang 02 hải lý, cảnh báo GPS, đường dây nóng SOS; chạy cả khi không có mạng." />
+  <meta property="og:title" content="Bản đồ tuyến ống dẫn khí biển PVGAS" />
+  <meta property="og:description" content="Bản đồ cảnh báo an toàn hành lang 09 tuyến ống dẫn khí biển PV GAS (Offline/Online)" />
+  <meta property="og:image" content="https://khidongnambo.github.io/hanhlangtuyenongkhibien/apple-touch-icon.png" />
+  <meta property="og:url" content="https://khidongnambo.github.io/hanhlangtuyenongkhibien/" />
+  <link rel="canonical" href="https://khidongnambo.github.io/hanhlangtuyenongkhibien/" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./leaflet.css" />
+  <style>
+    * {
+      box-sizing: border-box; margin: 0; padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      background: #020617; color: #fff; overflow: hidden;
+      height: 100%; height: 100dvh; width: 100%;
+      display: flex; flex-direction: column;
+    }
+
+    /* Thanh cảnh báo trên cùng - sắc nét, tách khỏi vùng tai thỏ/thanh trạng thái điện thoại */
+    #alert-banner {
+      /* v1.2: cố định ở đỉnh màn hình. Safari iOS 26 lấy màu nền đặc của phần tử fixed ở đỉnh để tô vùng thanh trạng thái,
+         thay cho lớp mờ (scroll edge effect) vốn làm nhòe chữ khi thanh cảnh báo nằm trong luồng trang. */
+      position: fixed; top: 0; left: 0; right: 0;
+      transform: translateZ(0); -webkit-transform: translateZ(0);
+      padding-top: calc(10px + env(safe-area-inset-top, 0px));
+      padding-bottom: 10px;
+      padding-left: calc(12px + env(safe-area-inset-left, 0px));
+      padding-right: calc(12px + env(safe-area-inset-right, 0px));
+      text-align: center; font-weight: 700; font-size: 14.5px;
+      background: #14532d; color: #ffffff; z-index: 1100;
+      line-height: 1.35; letter-spacing: 0.1px;
+      border-bottom: 2px solid rgba(0, 0, 0, 0.35);
+      text-shadow: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    }
+    #alert-banner.warning { background: #eab308; color: #090d16; border-bottom-color: #a16207; }
+    /* v1.6: dừng mọi hiệu ứng chuyển động khi ứng dụng chạy nền */
+    body.app-hidden *, body.app-hidden *::before, body.app-hidden *::after { animation-play-state: paused !important; }
+    #alert-banner.danger { background: #dc2626; color: #ffffff; border-bottom-color: #7f1d1d; animation: blink 1s steps(1, end) infinite; }
+    #alert-banner.gps-action { cursor: pointer; background: #1e3a8a; border-bottom-color: #38bdf8; }
+    #alert-banner.gps-denied { cursor: pointer; background: #9a3412; border-bottom-color: #fb923c; }
+    /* v6.4: mất tín hiệu GPS – dữ liệu vị trí đã cũ */
+    #alert-banner.gps-stale { cursor: pointer; background: #475569; color: #ffffff; border-bottom-color: #f59e0b; animation: staleBlink 1.6s steps(1, end) infinite; }
+    @keyframes staleBlink { 0%, 59% { background: #475569; } 60%, 100% { background: #334155; } }
+    .hud-val.stale { color: #fbbf24; }
+    .banner-tap-pill {
+      display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.45);
+      font-size: 11.5px; font-weight: 800; vertical-align: middle;
+    }
+    @keyframes blink {
+      0%, 49% { background: #dc2626; }
+      50%, 100% { background: #991b1b; }
+    }
+
+    /* Khung chứa bản đồ & thanh đo (tách biệt để chế độ Đêm không làm đảo màu thanh đo) */
+    /* v1.2: khoảng trống giữ chỗ đúng bằng chiều cao thanh cảnh báo (JS đồng bộ bằng ResizeObserver) */
+    #alert-banner-spacer { flex: 0 0 auto; height: calc(42px + env(safe-area-inset-top, 0px)); }
+    /* v1.7: thông báo ngắn trên bản đồ */
+    #map-toast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1200; max-width: calc(100% - 120px);
+      background: rgba(15, 23, 42, 0.92); color: #fff; font-size: 12.5px; font-weight: 600; line-height: 1.35; text-align: center;
+      padding: 7px 12px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.3); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+    #map-toast.show { opacity: 1; }
+    #map-wrap { position: relative; flex: 1; width: 100%; min-height: 0; display: flex; }
+    #map { flex: 1; width: 100%; height: 100%; min-height: 0; background: #cfe3f1; }
+    /* v6.4: nhãn địa danh của bản đồ nền Offline */
+    .offline-label { background: transparent; border: none; }
+    /* v1.10.0: KHÓA PHÓNG TO TRANG – chỉ bản đồ được phóng to (Leaflet tự xử lý chụm/cuộn trên bản đồ).
+       pan-x pan-y: chỉ cho kéo cuộn, chặn chụm phóng trang (Chrome/Android); manipulation: chặn chạm đúp phóng to. */
+    html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    button, a, input, label, .hud-box, #controls, #bottom-dock, .modal-sheet, .guide-tab { touch-action: manipulation; }
+    /* v1.9.5–v1.9.6: biểu tượng tàu NỔI BẬT (cỡ vừa 40 px) – thân vàng viền xanh đen + quầng trắng, vòng sóng lan tỏa, vạch hướng đi */
+    .boat-icon { background: transparent; border: none; overflow: visible; }
+    .boat-icon .boat-wrap { position: relative; width: 40px; height: 40px; }
+    .boat-icon .boat-pulse { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+      border-radius: 50%; border: 3px solid #f59e0b; background: rgba(250, 204, 21, .28); pointer-events: none;
+      animation: boatPulse 1.6s ease-out infinite; }
+    .boat-icon .boat-pulse.p2 { animation-delay: .8s; }
+    @keyframes boatPulse { 0% { transform: scale(.55); opacity: .95; } 100% { transform: scale(2.1); opacity: 0; } }
+    .boat-icon .boat-rot { position: absolute; left: 0; top: 0; width: 40px; height: 40px; transition: transform .4s ease-out;
+      filter: drop-shadow(0 0 2px rgba(0,0,0,.9)) drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
+    .boat-icon svg { width: 40px; height: 40px; display: block; overflow: visible; }
+    .boat-icon .boat-halo { fill: none; stroke: #ffffff; stroke-width: 4.2; stroke-linejoin: round; }
+    .boat-icon .boat-hull { fill: #facc15; stroke: #0f172a; stroke-width: 1.6; stroke-linejoin: round; }
+    .boat-icon .boat-cabin { fill: #0f172a; }
+    .boat-icon .boat-bow { stroke: #0f172a; stroke-width: 1.8; stroke-linecap: round; }
+    .boat-icon .boat-course { stroke: #0f172a; stroke-width: 1.6; stroke-dasharray: 2.2 1.8; stroke-linecap: round; }
+    .boat-icon .boat-course-halo { stroke: #ffffff; stroke-width: 3.6; stroke-linecap: round; }
+    .boat-icon.no-heading .boat-course, .boat-icon.no-heading .boat-course-halo { display: none; }
+    /* v1.9.6: vòng sóng đổi màu theo mức cảnh báo: an toàn = vàng (1,6 s); hành lang 02 hải lý = cam (1,2 s);
+       vùng 500m = đỏ, nhịp nhanh (0,8 s), lan rộng hơn */
+    .boat-icon.alert-warning .boat-pulse { border-color: #ea580c; background: rgba(249, 115, 22, .32); animation-duration: 1.2s; }
+    .boat-icon.alert-warning .boat-pulse.p2 { animation-delay: .6s; }
+    .boat-icon.alert-danger .boat-pulse { border-color: #dc2626; background: rgba(239, 68, 68, .38);
+      box-shadow: 0 0 0 1.5px #ffffff; animation-name: boatPulseDanger; animation-duration: .8s; }
+    .boat-icon.alert-danger .boat-pulse.p2 { animation-delay: .4s; }
+    @keyframes boatPulseDanger { 0% { transform: scale(.6); opacity: 1; } 100% { transform: scale(2.4); opacity: 0; } }
+    .boat-icon.boat-stale .boat-hull { fill: #94a3b8; stroke: #f59e0b; stroke-dasharray: 3 2; }
+    .boat-icon.boat-stale .boat-cabin, .boat-icon.boat-stale .boat-bow { fill: #475569; stroke: #475569; }
+    .boat-icon.boat-stale .boat-pulse { animation: none; opacity: .7; transform: scale(1.25); border: 2px dashed #f59e0b; background: rgba(148,163,184,.25); box-shadow: none; }
+    .boat-icon.boat-stale .boat-pulse.p2 { display: none; }
+    .boat-icon.boat-stale .boat-course, .boat-icon.boat-stale .boat-course-halo { display: none; }
+    @media (prefers-reduced-motion: reduce) { .boat-icon .boat-pulse { animation: none; transform: scale(1.35); opacity: .6; } .boat-icon .boat-pulse.p2 { display: none; } }
+    /* v1.0: lớp nhãn Hoàng Sa, Trường Sa, Biển Đông (luôn hiển thị, nằm trên mọi lớp bản đồ nền) */
+    .app-version { margin-top: 10px; font-size: 11px; color: #94a3b8; text-align: center; } /* v1.9.9: đủ tương phản (WCAG AA) */
+    /* v1.3: khung trích dẫn mức xử phạt trong popup tuyến ống */
+    .legal-box { font-size: 12.5px; color: #1e293b; background: #fef2f2; border-left: 3px solid #dc2626; padding: 6px 8px; border-radius: 4px; max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .legal-box .legal-item { margin-top: 4px; padding-left: 4px; }
+    .legal-box .legal-src { margin-top: 6px; padding-top: 5px; border-top: 1px dashed #fca5a5; font-size: 11px; color: #64748b; }
+    .legal-box { max-height: min(56vh, 460px); }
+    @media (max-width: 640px) {
+      .legal-box { font-size: 12px; max-height: 38vh; }
+      /* khi đang mở popup tuyến ống: tạm ẩn cụm nút góc phải (lớp bản đồ, Google Maps) để không đè lên popup */
+      #map.popup-open .leaflet-top.leaflet-right { visibility: hidden; }
+    }
+    #map.zoom-low .offline-label { display: none; } /* v1.0: ẩn nhãn địa danh nền Offline khi zoom nhỏ (< 7) */
+    .sovereignty-label { background: transparent; border: none; }
+    .sovereignty-label div { transform: translate(-50%, -50%); text-align: center; white-space: nowrap; font-weight: 800; color: #b91c1c; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 5px #fff; line-height: 1.25; }
+    .sovereignty-label .sl-name { font-size: 12.5px; letter-spacing: 0.4px; }
+    .sovereignty-label .sl-sub { font-size: 11px; font-weight: 700; }
+    .sovereignty-label.sea div { color: #1d4ed8; font-style: italic; font-size: 17px; letter-spacing: 3px; font-weight: 800; }
+    .offline-label.sea span { font-style: italic; color: #1e40af; font-weight: 700; letter-spacing: 1px; }
+    .offline-label span { display: inline-block; transform: translate(-50%, -50%); font-size: 11px; font-weight: 700; color: #374151; white-space: nowrap; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+    /* v1.9.5: Chế độ Đêm – lọc màu từng lớp của bản đồ (kết quả như lọc cả khung), riêng lớp biểu tượng tàu
+       (boatPane) KHÔNG lọc để tàu giữ màu vàng sáng nổi bật cả ban đêm. #0d1c26 = nền #cfe3f1 sau bộ lọc. */
+    body.night-mode #map { background: #0d1c26; }
+    body.night-mode #map .leaflet-map-pane > .leaflet-pane:not(.leaflet-boat-pane),
+    body.night-mode #map .leaflet-map-pane > .leaflet-proxy,
+    body.night-mode #map .leaflet-control-container > .leaflet-top,
+    body.night-mode #map .leaflet-control-container > .leaflet-bottom { filter: invert(92%) hue-rotate(180deg) brightness(78%) contrast(112%); }
+
+    /* Thanh điều khiển & thông số hợp nhất gọn nhẹ */
+    #bottom-dock {
+      background: #0f172a;
+      border-top: 1px solid #334155;
+      z-index: 1100;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Bảng thông số hàng hải (Mobile: lưới 2x2 gọn nhẹ) */
+    #hud {
+      padding: 6px calc(8px + env(safe-area-inset-right, 0px)) 4px calc(8px + env(safe-area-inset-left, 0px));
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+    #bottom-dock.hud-collapsed #hud { display: none; }
+
+    .hud-box {
+      background: #1e293b; border: 1px solid #334155;
+      padding: 4px 8px; border-radius: 6px; min-width: 0;
+      display: flex; flex-direction: column; justify-content: center;
+    }
+    .hud-label { font-size: 9.5px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; line-height: 1.15; }
+    .hud-val { font-size: 12.5px; font-weight: 700; color: #ffffff; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+
+    /* Thanh nút chức năng */
+    #controls {
+      background: #020617;
+      padding-top: 5px;
+      padding-left: calc(6px + env(safe-area-inset-left, 0px));
+      padding-right: calc(6px + env(safe-area-inset-right, 0px));
+      padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+      display: flex; align-items: stretch; gap: 4px;
+    }
+    button, a.btn {
+      flex: 1; padding: 7px 2px; border: 1px solid #334155; border-radius: 7px; font-size: 11px;
+      font-weight: 700; cursor: pointer; text-align: center; text-decoration: none;
+      background: #1e293b; color: #ffffff; white-space: nowrap;
+      text-shadow: none; box-shadow: none; transition: background 0.15s, border-color 0.15s;
+      display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      min-width: 0;
+    }
+    .btn-ico { font-size: 14px; line-height: 1; }
+    .btn-txt { font-size: 10.5px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    button:hover { background: #334155; }
+    button.active { background: #2563eb; border-color: #60a5fa; }
+    button.active:hover { background: #1d4ed8; }
+    button.btn-sos, a.btn-sos { background: #dc2626; border-color: #f87171; color: #ffffff; }
+    button.btn-sos:hover { background: #b91c1c; }
+    button.btn-sos.in-corridor { animation: sosPulse 1s steps(1, end) infinite; }
+    button.btn-toggle-hud { flex: 0 0 auto; width: 30px; padding: 6px 0; color: #94a3b8; font-size: 14px; }
+    @keyframes sosPulse {
+      0%, 49% { background: #dc2626; }
+      50%, 100% { background: #991b1b; }
+    }
+
+    /* Tối ưu giao diện gọn 1 dòng duy nhất trên trình duyệt Web / Máy tính bảng ngang */
+    @media (min-width: 768px) {
+      #alert-banner { padding: 7px 14px; font-size: 13.5px; }
+      #alert-banner br { display: none; }
+      #alert-banner.danger::after, #alert-banner.warning::after { content: ""; }
+
+      #bottom-dock {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        background: #020617;
+        border-top: 1px solid #334155;
+        padding: 5px 12px;
+        gap: 10px;
+      }
+      #hud {
+        flex: 1;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .hud-box {
+        flex: 1;
+        max-width: 240px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: #0f172a;
+      }
+      .hud-box.hud-net-box { max-width: 170px; }
+      .hud-label { font-size: 9px; }
+      .hud-val { font-size: 12px; }
+
+      #controls {
+        flex: 0 0 auto;
+        padding: 0;
+        background: transparent;
+        gap: 6px;
+      }
+      button, a.btn {
+        flex: 0 0 auto;
+        flex-direction: row;
+        padding: 7px 10px;
+        font-size: 12px;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+      }
+      .btn-ico { font-size: 13px; }
+      .btn-txt { font-size: 12px; }
+      button.btn-toggle-hud { width: 32px; padding: 0; }
+
+      /* Căn giữa hộp thoại trên màn hình Web rộng */
+      #routes-modal, #sos-modal, #guide-modal { align-items: center; padding: 20px; }
+      .modal-sheet { border-radius: 14px; border: 1px solid #334155; max-height: 84vh; }
+      #guide-modal .modal-sheet { max-width: 580px; }
+    }
+
+    @media (max-width: 390px) {
+      #alert-banner { font-size: 13px; padding-left: 8px; padding-right: 8px; }
+      .hud-val { font-size: 11.5px; }
+      button, a.btn { padding: 6px 1px; }
+      .btn-ico { font-size: 13px; }
+      .btn-txt { font-size: 9.5px; }
+      button.btn-toggle-hud { width: 26px; }
+    }
+
+    /* Hộp thoại gợi ý gọi SOS theo hành lang tuyến ống */
+    #sos-modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.78);
+      z-index: 2500; align-items: flex-end; justify-content: center;
+    }
+    #sos-modal.open { display: flex; }
+    .sos-body { padding: 12px 14px calc(20px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+    .sos-suggest {
+      background: #450a0a; border: 2px solid #ef4444; border-radius: 12px; padding: 12px;
+    }
+    .sos-suggest-title { font-size: 13px; color: #fca5a5; font-weight: 700; margin-bottom: 6px; }
+    .sos-call-primary {
+      display: block; width: 100%; background: #dc2626; color: #fff; text-decoration: none;
+      text-align: center; padding: 14px 10px; border-radius: 10px; font-weight: 800; font-size: 16px;
+    }
+    .sos-section-label { font-size: 12px; color: #94a3b8; font-weight: 700; text-transform: uppercase; margin-top: 2px; }
+    .sos-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 11px 12px;
+      text-decoration: none; color: #f8fafc;
+    }
+    .sos-item-name { font-size: 13px; font-weight: 600; color: #e2e8f0; }
+    .sos-item-num { font-size: 15px; font-weight: 800; color: #38bdf8; white-space: nowrap; }
+
+    /* Ngăn kéo danh sách 9 tuyến ống */
+    #routes-modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+      z-index: 2000; align-items: flex-end; justify-content: center;
+    }
+    #routes-modal.open { display: flex; }
+    .modal-sheet {
+      background: #0f172a; width: 100%; max-width: 520px; max-height: 75dvh;
+      border-radius: 16px 16px 0 0; border-top: 2px solid #334155;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-header {
+      padding: 14px 16px; display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid #334155; font-weight: 700; font-size: 16px;
+    }
+    .modal-close {
+      background: #334155; color: #fff; border: none; border-radius: 6px;
+      padding: 6px 12px; font-weight: 700; cursor: pointer; flex: none;
+    }
+    #routes-list { overflow-y: auto; padding: 10px 14px calc(20px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; }
+    .route-item {
+      display: flex; align-items: center; gap: 10px; padding: 12px;
+      background: #1e293b; border-radius: 10px; cursor: pointer; border: 1px solid #334155;
+    }
+    .route-item:active { background: #334155; }
+    .route-swatch { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; border: 2px solid #fff; }
+    .route-title { font-size: 14px; font-weight: 600; color: #f8fafc; }
+
+
+    /* Hộp thoại Hướng dẫn thêm vào Màn hình chính (iOS & Android) */
+    #guide-modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8);
+      z-index: 2600; align-items: flex-end; justify-content: center;
+    }
+    #guide-modal.open { display: flex; }
+    #guide-modal .modal-sheet { max-height: 88dvh; }
+    .guide-tabs {
+      display: flex; gap: 6px; padding: 9px 10px;
+      background: #020617; border-bottom: 1px solid #1e293b;
+      flex-shrink: 0;
+    }
+    .guide-tab {
+      flex: 1; flex-direction: row; padding: 9px 5px; height: auto;
+      border-radius: 9px; background: #1e293b; border: 1.5px solid #334155;
+      color: #cbd5e1; font-size: 12px; font-weight: 700; gap: 4px;
+      white-space: nowrap;
+    }
+    .guide-tab.active {
+      background: #2563eb; border-color: #60a5fa; color: #ffffff;
+    }
+    .guide-os-tag {
+      font-size: 10px; font-weight: 700; background: rgba(255,255,255,0.2);
+      padding: 1px 5px; border-radius: 4px; display: none;
+    }
+    .guide-os-tag.show { display: inline-block; }
+    .guide-body {
+      overflow-y: auto; padding: 12px 14px calc(22px + env(safe-area-inset-bottom, 0px));
+      display: flex; flex-direction: column; gap: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .guide-panel { display: none; flex-direction: column; gap: 12px; }
+    .guide-panel.active { display: flex; }
+    .guide-zalo-tip {
+      background: #271a04; border: 1px solid #d97706; border-radius: 10px;
+      padding: 9px 11px; font-size: 12.5px; color: #fde68a; line-height: 1.45;
+    }
+    .guide-zalo-tip b { color: #ffffff; }
+    .guide-pwa-install {
+      display: none; width: 100%; flex-direction: row; padding: 12px; height: auto;
+      background: #15803d; border: 1.5px solid #4ade80; border-radius: 10px;
+      color: #ffffff; font-size: 14px; font-weight: 800; gap: 6px;
+    }
+    .guide-pwa-install.show { display: flex; }
+    .guide-pwa-install:hover { background: #166534; }
+    .guide-step {
+      background: #1e293b; border: 1px solid #334155; border-radius: 12px;
+      padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .guide-step-head {
+      display: flex; align-items: center; gap: 8px;
+    }
+    .guide-step-num {
+      flex-shrink: 0; background: #2563eb; color: #ffffff;
+      font-size: 11.5px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+      letter-spacing: 0.2px;
+    }
+    .guide-step-num.android { background: #16a34a; }
+    .guide-step-num.gmaps { background: #0d9488; }
+    .guide-step-num.usage { background: #7c3aed; min-width: 26px; text-align: center; }
+    @media (max-width: 440px) { .guide-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .guide-tab { justify-content: center; } }
+    .usage-legend { display: flex; flex-direction: column; gap: 8px; }
+    .usage-legend-row { display: grid; grid-template-columns: 54px 1fr; gap: 10px; align-items: center;
+      background: #0b1324; border: 1px solid #334155; border-radius: 10px; padding: 7px 9px; }
+    .usage-legend-icon { width: 54px; height: 54px; }
+    .usage-boat { width: 54px; height: 54px; display: block; }
+    .usage-legend-tag { display: inline-block; color: #fff; font-size: 11.5px; font-weight: 800; padding: 2px 7px;
+      border-radius: 5px; margin-bottom: 3px; letter-spacing: .2px; }
+    .guide-gmaps-open {
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      background: #0f766e; border: 1.5px solid #2dd4bf;
+      color: #ffffff; font-size: 13px; font-weight: 800; text-decoration: none;
+    }
+    .guide-gmaps-open:hover { background: #115e59; }
+    .guide-step-title {
+      font-size: 14px; font-weight: 700; color: #f8fafc; line-height: 1.3;
+    }
+    .guide-step-desc {
+      font-size: 12.8px; color: #cbd5e1; line-height: 1.48;
+    }
+    .guide-step-desc b { color: #ffffff; }
+    .guide-step-visual {
+      background: #0b1324; border: 1px solid #334155; border-radius: 10px;
+      padding: 8px; overflow: hidden;
+    }
+    .guide-step-visual svg,
+    .guide-step-visual img.guide-real-img {
+      width: 100%; height: auto; display: block; border-radius: 7px;
+    }
+    .guide-step-visual img.guide-real-img {
+      border: 1px solid #334155;
+    }
+    .guide-step-visual img.guide-real-img.compact-shot {
+      max-width: 340px; margin: 0 auto;
+    }
+    .guide-done-grid {
+      display: grid; grid-template-columns: 1fr 22px 1fr; align-items: center; gap: 6px;
+    }
+    .guide-done-card {
+      background: #f8fafc; color: #0f172a; border-radius: 10px; padding: 8px;
+      display: flex; flex-direction: column; align-items: center; gap: 5px;
+      border: 1px solid #cbd5e1;
+    }
+    .guide-done-card.dark-home {
+      background: linear-gradient(155deg, #0f172a 0%, #1e3a5f 60%, #0d4a4e 100%);
+      color: #ffffff; border-color: #475569;
+    }
+    .guide-done-topbar {
+      width: 100%; display: flex; justify-content: space-between; align-items: center;
+      font-size: 10.5px; font-weight: 700; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0;
+    }
+    .guide-done-add-pill {
+      background: #2563eb; color: #ffffff; padding: 2px 8px; border-radius: 6px;
+      border: 2px solid #ef4444; font-size: 10.5px; font-weight: 800;
+    }
+    .guide-app-icon-box {
+      width: 52px; height: 52px; border-radius: 12px; background: #ffffff;
+      padding: 3px; border: 1.5px solid #cbd5e1; box-shadow: 0 2px 6px rgba(0,0,0,0.28);
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .guide-app-icon-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .guide-app-label { font-size: 10.5px; font-weight: 700; text-align: center; line-height: 1.2; }
+    .guide-done-arrow { text-align: center; font-size: 18px; font-weight: 900; color: #38bdf8; }
+    .guide-home-dots { display: flex; gap: 10px; opacity: 0.45; margin-top: 2px; }
+    .guide-home-dot { width: 22px; height: 22px; border-radius: 6px; background: #94a3b8; }
+
+    /* Thẻ gợi ý thêm ra Màn hình chính sau khi đồng ý miễn trừ (iOS / Android / Zalo) */
+    #install-callout {
+      display: none;
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      max-width: 440px;
+      margin: 0 auto;
+      background: #0f172a;
+      border: 2px solid #38bdf8;
+      border-radius: 14px;
+      padding: 12px 14px;
+      z-index: 2800;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+      color: #f8fafc;
+    }
+    #install-callout.open { display: block; animation: calloutSlideUp 0.25s ease-out; }
+    #install-callout.pos-top {
+      top: calc(14px + env(safe-area-inset-top, 0px));
+      bottom: auto;
+      border-color: #f59e0b;
+    }
+    @keyframes calloutSlideUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .callout-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .callout-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background: #ffffff;
+      padding: 3px;
+      flex-shrink: 0;
+      border: 1px solid #cbd5e1;
+      overflow: hidden;
+    }
+    .callout-icon img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .callout-text { flex: 1; min-width: 0; }
+    .callout-title { font-size: 13.5px; font-weight: 800; color: #ffffff; line-height: 1.3; margin-bottom: 4px; }
+    .callout-desc { font-size: 12.2px; color: #cbd5e1; line-height: 1.45; }
+    .callout-desc b { color: #ffffff; }
+    .callout-close {
+      flex: 0 0 auto;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border-radius: 50%;
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: #cbd5e1;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .callout-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .callout-actions button {
+      flex: 1;
+      flex-direction: row;
+      padding: 9px 8px;
+      height: auto;
+      font-size: 12.5px;
+      border-radius: 8px;
+      gap: 5px;
+    }
+    .callout-btn-primary { background: #16a34a; border-color: #4ade80; color: #ffffff; }
+    .callout-btn-primary:hover { background: #15803d; }
+    .callout-btn-guide { background: #2563eb; border-color: #60a5fa; color: #ffffff; }
+    .callout-btn-guide:hover { background: #1d4ed8; }
+    .callout-btn-later { flex: 0 0 auto !important; padding: 9px 12px !important; background: #1e293b; border-color: #475569; color: #cbd5e1; }
+    .callout-arrow-down {
+      display: none;
+      text-align: center;
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #38bdf8;
+      animation: bounceDown 1.1s ease-in-out infinite;
+    }
+    #install-callout.show-ios-arrow .callout-arrow-down { display: block; }
+    @keyframes bounceDown {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(4px); }
+    }
+    .callout-arrow-topright {
+      display: none;
+      text-align: right;
+      font-size: 12px;
+      font-weight: 800;
+      color: #fbbf24;
+      margin-bottom: 4px;
+    }
+    #install-callout.show-zalo-arrow .callout-arrow-topright { display: block; }
+    .ios-share-inline {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      vertical-align: middle;
+      background: #1e293b;
+      border: 1px solid #38bdf8;
+      border-radius: 4px;
+      padding: 1px 3px;
+      margin: 0 2px;
+    }
+
+    /* Hộp thoại hướng dẫn bật nhanh quyền GPS khi trình duyệt đang chặn */
+    #gps-help-modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.82);
+      z-index: 2900; align-items: center; justify-content: center; padding: 16px;
+    }
+    #gps-help-modal.open { display: flex; }
+    .gps-help-card {
+      background: #0f172a; border: 1.5px solid #fb923c; border-radius: 14px;
+      padding: 18px; max-width: 440px; width: 100%; max-height: 88dvh; overflow-y: auto;
+      color: #e2e8f0;
+    }
+    .gps-help-card h3 { font-size: 16px; color: #fdba74; margin-bottom: 10px; line-height: 1.35; }
+    .gps-help-steps {
+      display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px;
+      font-size: 13px; line-height: 1.48; color: #cbd5e1;
+    }
+    .gps-help-step {
+      background: #1e293b; border: 1px solid #334155; border-radius: 9px; padding: 9px 11px;
+    }
+    .gps-help-step b { color: #ffffff; }
+    .gps-help-actions { display: flex; gap: 8px; }
+    .gps-help-actions button {
+      flex: 1; flex-direction: row; padding: 11px 10px; height: auto; font-size: 13.5px; border-radius: 9px;
+    }
+    .gps-help-retry { background: #2563eb; border-color: #60a5fa; color: #ffffff; }
+    .gps-help-retry:hover { background: #1d4ed8; }
+    .gps-help-close { flex: 0 0 auto !important; padding: 11px 16px !important; background: #334155; color: #ffffff; }
+
+    /* Màn hình miễn trừ trách nhiệm lần đầu */
+    #disclaimer-modal {
+      display: none; position: fixed; inset: 0; background: rgba(2,6,23,0.92);
+      z-index: 3000; align-items: center; justify-content: center; padding: 18px;
+    }
+    #disclaimer-modal.open { display: flex; }
+    .disclaimer-card {
+      background: #0f172a; border: 1px solid #334155; border-radius: 14px;
+      padding: 20px; max-width: 440px; width: 100%;
+      max-height: 90dvh; overflow-y: auto;
+    }
+    .disclaimer-card h2 { font-size: 18px; color: #facc15; margin-bottom: 10px; }
+    .disclaimer-card p { font-size: 14px; color: #cbd5e1; line-height: 1.5; margin-bottom: 12px; }
+    .disclaimer-card button { width: 100%; background: #2563eb; padding: 13px; font-size: 15px; }
+
+    /* Nhãn KP gọn gàng */
+    .kp-tooltip {
+      background: rgba(15, 23, 42, 0.85); border: 1px solid #38bdf8; color: #e0f2fe;
+      font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 3px;
+      box-shadow: none;
+    }
+
+    /* Nút mở Google Maps đặt ngay phía dưới icon Layers (topright) */
+    .leaflet-control-gmaps a,
+    .leaflet-touch .leaflet-control-gmaps a {
+      width: auto !important;
+      height: auto !important;
+      min-width: 44px;
+      line-height: 1.15 !important;
+      padding: 5px 6px 4px !important;
+      display: flex !important;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      background: #ffffff;
+      color: #0f172a;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .leaflet-control-gmaps a:hover { background: #f1f5f9; }
+    .leaflet-control-gmaps svg { display: block; flex-shrink: 0; }
+    .leaflet-control-gmaps .gmaps-label {
+      font-size: 9px;
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+      letter-spacing: -0.1px;
+      line-height: 1.15;
+    }
+    body.night-mode .leaflet-control-gmaps svg {
+      filter: invert(92%) hue-rotate(180deg);
+    }
+
+    /* Nút về vị trí hiện tại, Nút đo khoảng cách & Nút Miễn trừ trách nhiệm nằm ngay bên dưới cụm Zoom (+/-) */
+    .leaflet-control-locate a,
+    .leaflet-control-measure a,
+    .leaflet-control-disclaimer a {
+      width: 30px; height: 30px;
+      display: flex !important; align-items: center; justify-content: center;
+      background: #ffffff; color: #0f172a; cursor: pointer;
+      text-decoration: none;
+    }
+    .leaflet-control-locate a:hover,
+    .leaflet-control-measure a:hover { background: #f1f5f9; color: #2563eb; }
+    .leaflet-control-disclaimer a:hover { background: #f1f5f9; color: #b45309; }
+    .leaflet-control-measure a.active {
+      background: #2563eb !important;
+      color: #ffffff !important;
+    }
+    .leaflet-control-locate a.locating svg { animation: spinLocate 1s linear infinite; color: #2563eb; }
+    @keyframes spinLocate { 100% { transform: rotate(360deg); } }
+
+    /* Thanh hiển thị kết quả đo khoảng cách trên bản đồ */
+    #measure-bar {
+      display: none;
+      position: absolute;
+      top: 10px;
+      left: 48px;
+      right: 54px;
+      max-width: 480px;
+      margin: 0 auto;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1.5px solid #38bdf8;
+      border-radius: 10px;
+      padding: 7px 9px;
+      z-index: 800;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+      color: #ffffff;
+    }
+    #measure-bar.open { display: block; }
+    .measure-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 5px;
+    }
+    .measure-total {
+      font-size: 13px;
+      font-weight: 800;
+      color: #38bdf8;
+      line-height: 1.25;
+    }
+    .measure-bearing {
+      font-size: 11px;
+      font-weight: 700;
+      color: #facc15;
+      white-space: nowrap;
+    }
+    .measure-hint {
+      font-size: 11px;
+      color: #cbd5e1;
+      margin-bottom: 5px;
+      line-height: 1.25;
+    }
+    .measure-actions {
+      display: flex;
+      gap: 4px;
+    }
+    .measure-actions button {
+      flex: 1;
+      padding: 5px 4px;
+      font-size: 11px;
+      height: auto;
+      border-radius: 6px;
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: #f8fafc;
+    }
+    .measure-actions button:hover { background: #334155; }
+    .measure-actions button.m-btn-gps { background: #0369a1; border-color: #38bdf8; }
+    .measure-actions button.m-btn-close { background: #7f1d1d; border-color: #ef4444; }
+
+    /* Nhãn khoảng cách từng đoạn trên bản đồ (tự căn giữa mọi độ dài chữ) */
+    .measure-seg-wrap {
+      background: transparent;
+      border: none;
+    }
+    .measure-seg-label {
+      display: inline-block;
+      transform: translate(-50%, -50%);
+      background: rgba(2, 6, 23, 0.92);
+      border: 1px solid #38bdf8;
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+      box-shadow: none;
+    }
+    .measure-point-icon {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+    }
+    .measure-point-icon.start { background: #22c55e; }
+    .measure-point-icon.end { background: #facc15; }
+    #map.measure-cursor { cursor: crosshair !important; }
+
+    /* Logo PV GAS góc dưới cùng bên trái bản đồ (+80% kích thước) */
+    .pvgas-logo-control {
+      background: rgba(255, 255, 255, 0.96);
+      padding: 6px 8px 5px;
+      border-radius: 8px;
+      border: 1px solid rgba(15, 23, 42, 0.22);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+      margin-bottom: 8px !important;
+      margin-left: 8px !important;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .pvgas-logo-control img {
+      display: block;
+      height: 79px;
+      width: auto;
+      object-fit: contain;
+    }
+    /* v1.9.8: tên đơn vị 02 dòng "Chi nhánh Khí" / "Đông Nam Bộ" – khung logo gọn theo bề ngang logo */
+    .pvgas-logo-caption {
+      margin-top: 3px;
+      padding-top: 3px;
+      border-top: 1px solid rgba(30, 58, 138, 0.2);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #354180;
+      letter-spacing: 0.1px;
+      line-height: 1.22;
+      white-space: nowrap;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      align-self: stretch;
+    }
+    .pvgas-logo-caption .reg-mark {
+      font-size: 0.82em;
+      vertical-align: super;
+      margin-left: 1px;
+      font-weight: 700;
+    }
+    body.night-mode .pvgas-logo-control {
+      filter: invert(92%) hue-rotate(180deg);
+    }
+    /* Hiển thị tọa độ vị trí con trỏ chuột ngay phía trên thanh bản quyền Leaflet (bottomright) */
+    .cursor-coords-control {
+      background: rgba(255, 255, 255, 0.92);
+      color: #0f172a;
+      border: 1px solid rgba(15, 23, 42, 0.22);
+      border-radius: 5px;
+      padding: 3px 8px;
+      margin: 0 4px 4px 0 !important;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.3;
+      white-space: nowrap;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .cursor-coords-control:hover {
+      background: #ffffff;
+    }
+    @media (max-width: 480px) {
+      .pvgas-logo-control { padding: 4px 7px 4px; margin-bottom: 5px !important; margin-left: 6px !important; }
+      .pvgas-logo-control img { height: 65px; }
+      .pvgas-logo-caption { font-size: 10.5px; margin-top: 2px; padding-top: 2px; }
+      .cursor-coords-control { font-size: 9.5px; padding: 2px 6px; margin: 0 2px 3px 0 !important; }
+    }
+    /* v1.1: dòng ghi nguồn (có Sentinel-2 dài) không chạm khung logo PV GAS trên màn hình rộng */
+    .leaflet-container .leaflet-control-attribution { max-width: calc(100vw - 140px); white-space: normal; text-align: right; } /* v1.9.8: logo hẹp hơn */
+    /* v1.0: thu nhỏ dòng bản quyền trên điện thoại để không chạm logo PV GAS */
+    @media (max-width: 480px) {
+      .leaflet-container .leaflet-control-attribution { font-size: 8.5px; line-height: 1.3; padding: 0 4px; max-width: calc(100vw - 112px); white-space: normal; text-align: right; }
+    }
+    @media (max-width: 400px) {
+      .pvgas-logo-control { padding: 3px 6px 3px; margin-left: 4px !important; }
+      .pvgas-logo-control img { height: 58px; }
+      .pvgas-logo-caption { font-size: 10px; }
+      .cursor-coords-control { font-size: 9px; padding: 2px 5px; letter-spacing: -0.2px; }
+      .guide-tab { font-size: 11px; padding: 8px 4px; gap: 3px; }
+      .guide-os-tag { font-size: 9px; padding: 1px 4px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="alert-banner">AN TOÀN - Đang tải 09 tuyến ống biển...</div>
+  <div id="alert-banner-spacer" aria-hidden="true"></div>
+  <script>
+    // v1.2: đồng bộ chiều cao khoảng giữ chỗ với thanh cảnh báo cố định (nội dung thanh thay đổi 1–3 dòng)
+    (function () {
+      const banner = document.getElementById('alert-banner');
+      const spacer = document.getElementById('alert-banner-spacer');
+      let lastH = -1;
+      function sync() {
+        const h = Math.ceil(banner.getBoundingClientRect().height);
+        if (h > 0 && h !== lastH) {
+          lastH = h;
+          spacer.style.height = h + 'px';
+          window.dispatchEvent(new Event('pvgas-banner-resize'));
+        }
+      }
+      if (window.ResizeObserver) new ResizeObserver(sync).observe(banner);
+      window.addEventListener('resize', sync);
+      window.addEventListener('orientationchange', () => setTimeout(sync, 300));
+      sync();
+    })();
+  </script>
+  <div id="map-wrap">
+    <div id="map"></div>
+    <div id="measure-bar" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()">
+      <div class="measure-top">
+        <div class="measure-total" id="measure-total-text">📏 Tổng: 0,00 hải lý (0 m)</div>
+        <div class="measure-bearing" id="measure-bearing-text">Hướng: --</div>
+      </div>
+      <div class="measure-hint" id="measure-hint-text">Chạm lên bản đồ để chọn các điểm cần đo (kéo điểm để chỉnh)</div>
+      <div class="measure-actions">
+        <button type="button" class="m-btn-gps" id="btn-measure-gps" title="Lấy vị trí tàu hiện tại làm điểm đo">📍 Từ tàu</button>
+        <button type="button" id="btn-measure-undo" title="Xóa điểm vừa chấm">↩️ Lùi</button>
+        <button type="button" id="btn-measure-clear" title="Xóa toàn bộ đường đo">🗑️ Xóa</button>
+        <button type="button" class="m-btn-close" id="btn-measure-close" title="Thoát chế độ đo">✕ Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="bottom-dock">
+    <div id="hud">
+      <div class="hud-box">
+        <div class="hud-label" id="lbl-coords">🚢 Tàu của bạn (WGS84)</div>
+        <div class="hud-val" id="val-coords">--</div>
+      </div>
+      <div class="hud-box">
+        <div class="hud-label" id="lbl-nearest">Tuyến gần nhất</div>
+        <div class="hud-val" id="val-dist">--</div>
+      </div>
+      <div class="hud-box">
+        <div class="hud-label">Tốc độ (SOG)</div>
+        <div class="hud-val" id="val-speed">0.0 hải lý/h</div>
+      </div>
+      <div class="hud-box hud-net-box">
+        <div class="hud-label">Trạng thái mạng</div>
+        <div class="hud-val" id="val-net">Offline Sẵn sàng</div>
+      </div>
+    </div>
+
+    <div id="controls">
+      <button id="btn-routes"><span class="btn-ico">📋</span><span class="btn-txt">9 Tuyến</span></button>
+      <button id="btn-gps" class="active"><span class="btn-ico">📍</span><span class="btn-txt">GPS</span></button>
+      <button id="btn-night"><span class="btn-ico">🌙</span><span class="btn-txt">Đêm</span></button>
+      <button id="btn-guide"><span class="btn-ico">📖</span><span class="btn-txt">Hướng dẫn</span></button>
+      <button id="btn-sos" class="btn-sos"><span class="btn-ico">📞</span><span class="btn-txt" id="btn-sos-txt">SOS</span></button>
+      <button id="btn-toggle-hud" class="btn-toggle-hud" title="Thu gọn / Mở rộng thông số">▾</button>
+    </div>
+  </div>
+
+  <!-- Hộp thoại gọi khẩn cấp SOS (tự động gợi ý số theo hành lang tuyến ống) -->
+  <div id="sos-modal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span>📞 Đường dây nóng Khẩn cấp (SOS)</span>
+        <button class="modal-close" id="btn-close-sos">Đóng</button>
+      </div>
+      <div class="sos-body" id="sos-content"></div>
+    </div>
+  </div>
+
+  <!-- Danh sách 9 tuyến ống -->
+  <div id="routes-modal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span>Hệ thống 09 Tuyến ống PV GAS</span>
+        <button class="modal-close" id="btn-close-routes">Đóng</button>
+      </div>
+      <div id="routes-list"></div>
+    </div>
+  </div>
+
+  <!-- Hướng dẫn thêm vào Màn hình chính (iOS & Android) -->
+  <!-- Hộp thoại Hướng dẫn cài đặt ứng dụng (iOS & Android) -->
+  <div id="guide-modal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span>📖 Hướng dẫn sử dụng &amp; cài đặt</span>
+        <button class="modal-close" id="btn-close-guide">Đóng</button>
+      </div>
+      <div class="guide-tabs">
+        <button type="button" class="guide-tab" id="tab-guide-ios" data-os="ios">
+          🍎 iOS <span class="guide-os-tag" id="tag-ios">Máy bạn</span>
+        </button>
+        <button type="button" class="guide-tab" id="tab-guide-android" data-os="android">
+          🤖 Android <span class="guide-os-tag" id="tag-android">Máy bạn</span>
+        </button>
+        <button type="button" class="guide-tab" id="tab-guide-gmaps" data-os="gmaps">
+          🗺️ Google Maps
+        </button>
+        <button type="button" class="guide-tab active" id="tab-guide-usage" data-os="usage">
+          📘 Sử dụng
+        </button>
+      </div>
+      <div class="guide-body" id="guide-scroll-body">
+
+
+        <!-- v1.9.7: HƯỚNG DẪN SỬ DỤNG -->
+        <div class="guide-panel" id="guide-panel-usage">
+          <div class="guide-zalo-tip">
+            🌐 Địa chỉ chính thức: <b style="overflow-wrap:anywhere">khidongnambo.github.io/<wbr>hanhlangtuyenongkhibien</b><br>
+            Nên <b>thêm vào Màn hình chính</b> (thẻ 🍎 iOS / 🤖 Android) để mở nhanh và dùng được khi không có mạng.
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">1</span>
+              <div class="guide-step-title">Bật GPS – xem vị trí tàu</div>
+            </div>
+            <div class="guide-step-desc">Bấm nút <b>📍 GPS</b> ở thanh dưới, chọn <b>Cho phép</b> khi điện thoại hỏi quyền vị trí. Vị trí tàu hiển thị bằng <b>biểu tượng tàu màu vàng</b>, mũi tàu và <b>vạch nét đứt</b> phía trước chỉ hướng đang đi. Nút <b>định vị</b> (biểu tượng tâm ngắm, cột nút bên trái bản đồ) đưa bản đồ về vị trí tàu. Nếu không bật được GPS, chạm vào thanh thông báo để xem cách cấp quyền.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">2</span>
+              <div class="guide-step-title">Ý nghĩa màu cảnh báo</div>
+            </div>
+            <div class="usage-legend"><div class="usage-legend-row"><div class="usage-legend-icon"><svg class="usage-boat" viewBox="-10 -10 52 52" aria-hidden="true"><circle cx="16" cy="16" r="21" fill="rgba(250,204,21,.28)" stroke="#f59e0b" stroke-width="3" /><g transform="rotate(35 16 16)"><path d="M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z" fill="none" stroke="#fff" stroke-width="4.2" stroke-linejoin="round"/><path d="M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z" fill="#facc15" stroke="#0f172a" stroke-width="1.6"  stroke-linejoin="round"/><rect x="12.4" y="16.5" width="7.2" height="8" rx="1.5" fill="#0f172a"/></g></svg></div><div><div class="usage-legend-tag" style="background:#14532d">✅ AN TOÀN</div><div class="guide-step-desc">Ngoài hành lang 02 hải lý. Thanh cảnh báo màu <b>xanh lá</b>, vòng sóng <b>vàng</b> nhịp chậm.</div></div></div><div class="usage-legend-row"><div class="usage-legend-icon"><svg class="usage-boat" viewBox="-10 -10 52 52" aria-hidden="true"><circle cx="16" cy="16" r="21" fill="rgba(249,115,22,.32)" stroke="#ea580c" stroke-width="3" /><g transform="rotate(35 16 16)"><path d="M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z" fill="none" stroke="#fff" stroke-width="4.2" stroke-linejoin="round"/><path d="M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z" fill="#facc15" stroke="#0f172a" stroke-width="1.6"  stroke-linejoin="round"/><rect x="12.4" y="16.5" width="7.2" height="8" rx="1.5" fill="#0f172a"/></g></svg></div><div><div class="usage-legend-tag" style="background:#a16207">⚡ HÀNH LANG 02 HẢI LÝ</div><div class="guide-step-desc">Cách tuyến ống ≤ 02 hải lý (3.704 m). Thanh <b>vàng</b>, vòng sóng <b>cam</b>. <b>Không được thả neo.</b></div></div></div><div class="usage-legend-row"><div class="usage-legend-icon"><svg class="usage-boat" viewBox="-10 -10 52 52" aria-hidden="true"><circle cx="16" cy="16" r="21" fill="rgba(239,68,68,.38)" stroke="#dc2626" stroke-width="3" /><g transform="rotate(35 16 16)"><path d="M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z" fill="none" stroke="#fff" stroke-width="4.2" stroke-linejoin="round"/><path d="M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z" fill="#facc15" stroke="#0f172a" stroke-width="1.6"  stroke-linejoin="round"/><rect x="12.4" y="16.5" width="7.2" height="8" rx="1.5" fill="#0f172a"/></g></svg></div><div><div class="usage-legend-tag" style="background:#b91c1c">⚠️ VÙNG AN TOÀN 500m</div><div class="guide-step-desc">Cách tuyến ống ≤ 500 m. Thanh <b>đỏ</b>, vòng sóng <b>đỏ nhấp nháy nhanh</b>. <b>Rời khỏi vùng ngay</b>, không thả neo, không tiến hành bất kỳ hoạt động nào.</div></div></div><div class="usage-legend-row"><div class="usage-legend-icon"><svg class="usage-boat" viewBox="-10 -10 52 52" aria-hidden="true"><circle cx="16" cy="16" r="21" fill="rgba(148,163,184,.25)" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 4"/><g transform="rotate(35 16 16)"><path d="M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z" fill="none" stroke="#fff" stroke-width="4.2" stroke-linejoin="round"/><path d="M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z" fill="#94a3b8" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="3 2" stroke-linejoin="round"/><rect x="12.4" y="16.5" width="7.2" height="8" rx="1.5" fill="#475569"/></g></svg></div><div><div class="usage-legend-tag" style="background:#475569">📡 MẤT TÍN HIỆU GPS</div><div class="guide-step-desc">Thanh <b>xám</b>, tàu <b>xám viền cam nét đứt</b>. Vị trí trên bản đồ là vị trí <b>cuối cùng</b> nhận được – không còn chính xác.</div></div></div></div>
+            <div class="guide-step-desc">Khoảng cách được tính liên tục từ vị trí tàu tới <b>đường tim tuyến ống gần nhất</b>; thanh cảnh báo phía trên ghi tên tuyến và khoảng cách.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">3</span>
+              <div class="guide-step-title">Gọi khẩn cấp – nút SOS</div>
+            </div>
+            <div class="guide-step-desc">Bấm nút <b>📞 SOS</b> (màu đỏ). Khi tàu đang trong hành lang 02 hải lý hoặc vùng 500m, nút hiển thị sẵn <b>số đường dây nóng</b> của đơn vị quản lý tuyến gần nhất; bảng SOS gợi ý số cần gọi trước và danh sách các số khác. Chạm vào số để gọi ngay.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">4</span>
+              <div class="guide-step-title">Thông tin tuyến ống và mức xử phạt</div>
+            </div>
+            <div class="guide-step-desc">Chạm vào <b>đường tim tuyến ống</b> hoặc vùng đệm để xem tên tuyến, quy định <b>cấm thả neo</b> và mức phạt <b>100–200 triệu đồng</b> (điểm c, d khoản 2 Điều 9 Nghị định 99/2020/NĐ-CP). Nút <b>📋 9 Tuyến</b> mở danh sách 09 tuyến ống; chọn một tuyến để phóng tới và làm nổi bật tuyến đó, hoặc chọn <b>Xem toàn bộ</b>.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">5</span>
+              <div class="guide-step-title">Thanh thông số phía dưới</div>
+            </div>
+            <div class="guide-step-desc"><b>Tàu của bạn</b>: tọa độ WGS84 và sai số GPS (±m). <b>Tuyến gần nhất</b>: tên tuyến và khoảng cách. <b>Tốc độ (SOG)</b>: hải lý/giờ. <b>Trạng thái mạng</b>: Online / Offline. Nút <b>▾</b> thu gọn hoặc mở rộng thanh để nhìn bản đồ rộng hơn.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">6</span>
+              <div class="guide-step-title">Lớp bản đồ</div>
+            </div>
+            <div class="guide-step-desc">Chạm biểu tượng <b>lớp bản đồ</b> (góc trên bên phải, phía trên nút Google Maps) để chọn nền: <b>Bản đồ nền PV GAS</b> (chạy cả khi không có mạng) hoặc <b>Ảnh vệ tinh ven bờ (Sentinel-2)</b> (cần mạng, phóng to tối đa mức 14; lỗi mạng sẽ tự chuyển về nền PV GAS). Có thể bật/tắt: tim 09 tuyến ống, vùng an toàn 500m, hành lang 02 hải lý, tên điểm/mốc công bố, điểm KP công bố, cọc KP chia đều.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">7</span>
+              <div class="guide-step-title">Đo khoảng cách và hướng</div>
+            </div>
+            <div class="guide-step-desc">Bấm biểu tượng <b>thước</b> bên trái bản đồ, sau đó chạm lần lượt các điểm cần đo (kéo điểm để chỉnh). Kết quả hiển thị bằng <b>hải lý và mét</b> kèm <b>góc phương vị</b>. <b>📍 Từ tàu</b>: lấy vị trí tàu làm điểm đo; <b>↩️ Lùi</b>: xóa điểm vừa chấm; <b>🗑️ Xóa</b>: xóa toàn bộ; <b>✕ Đóng</b>: thoát chế độ đo.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">8</span>
+              <div class="guide-step-title">Tọa độ điểm trên bản đồ</div>
+            </div>
+            <div class="guide-step-desc">Ô <b>⌖</b> góc dưới bên phải hiển thị tọa độ vị trí con trỏ chuột / điểm vừa chạm trên bản đồ (WGS84). Chạm vào ô để đổi giữa <b>độ-phút-giây</b> và <b>độ thập phân</b>.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">9</span>
+              <div class="guide-step-title">Chế độ Đêm</div>
+            </div>
+            <div class="guide-step-desc">Bấm <b>🌙 Đêm</b> để chuyển bản đồ sang nền tối, giảm chói khi trực ca đêm. Biểu tượng tàu và màu cảnh báo vẫn giữ nguyên để dễ nhận biết. Bấm lại để trở về nền sáng.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">10</span>
+              <div class="guide-step-title">Dùng khi không có mạng – tiết kiệm pin</div>
+            </div>
+            <div class="guide-step-desc">Mở ứng dụng <b>ít nhất 1 lần khi có mạng</b> để lưu dữ liệu vào máy; sau đó bản đồ nền PV GAS, 09 tuyến ống, vùng đệm và cảnh báo GPS đều chạy <b>không cần mạng</b>. Khi tắt màn hình hoặc chuyển sang ứng dụng khác, GPS <b>tự tạm dừng</b> để tiết kiệm pin, vì vậy <b>ứng dụng không cảnh báo khi chạy nền</b>. Khi hoạt động gần tuyến ống, hãy <b>giữ màn hình mở</b>; mở lại ứng dụng, GPS tự bật trở lại.</div>
+          </div>
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num usage">11</span>
+              <div class="guide-step-title">Lưu ý quan trọng</div>
+            </div>
+            <div class="guide-step-desc">Ứng dụng chỉ dùng để <b>tham khảo, cảnh báo an toàn</b> hành lang tuyến ống; <b>không thay thế hải đồ điện tử (ENC) và thiết bị hàng hải chính thức</b>, không dùng để dẫn đường. Độ chính xác phụ thuộc GPS của điện thoại; đường bờ trên bản đồ nền chỉ mang tính định hướng. Xem đầy đủ tại nút <b>ⓘ</b> (miễn trừ trách nhiệm) bên trái bản đồ.</div>
+          </div>
+        </div>
+
+        <!-- HƯỚNG DẪN CHO iOS (Ảnh chụp màn hình thực tế đã cắt gọn vùng thao tác) -->
+        <div class="guide-panel" id="guide-panel-ios">
+          <div class="guide-zalo-tip">
+            💡 <b>Mở link từ Zalo?</b> Bấm dấu <b>⋯</b> (góc trên phải) → chọn <b>Mở bằng Safari</b> trước.
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num">Bước 1</span>
+              <div class="guide-step-title">Bấm biểu tượng Menu bên trái địa chỉ web (Safari)</div>
+            </div>
+            <div class="guide-step-visual">
+              <img class="guide-real-img" src="./huong-dan-ios-1.jpg" loading="lazy" decoding="async" alt="Bước 1 iOS: Chạm biểu tượng Menu trên thanh dưới Safari" />
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num">Bước 2</span>
+              <div class="guide-step-title">Chọn "Chia sẻ"</div>
+            </div>
+            <div class="guide-step-visual">
+              <img class="guide-real-img compact-shot" src="./huong-dan-ios-2.jpg" loading="lazy" decoding="async" alt="Bước 2 iOS: Chọn mục Chia sẻ" />
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num">Bước 3</span>
+              <div class="guide-step-title">Chọn "Thêm vào Màn hình chính"</div>
+            </div>
+            <div class="guide-step-visual">
+              <img class="guide-real-img" src="./huong-dan-ios-3.jpg" loading="lazy" decoding="async" alt="Bước 3 iOS: Chọn Thêm vào Màn hình chính" />
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num">Bước 4</span>
+              <div class="guide-step-title">Bấm "Thêm" (góc trên phải) để hoàn tất</div>
+            </div>
+            <div class="guide-step-visual">
+              <img class="guide-real-img" src="./huong-dan-ios-4.jpg" loading="lazy" decoding="async" alt="Bước 4 iOS: Bấm nút Thêm ở góc trên bên phải" />
+            </div>
+          </div>
+        </div>
+
+        <!-- HƯỚNG DẪN CHO ANDROID (Ngắn gọn, súc tích 3 bước) -->
+        <div class="guide-panel" id="guide-panel-android">
+          <button type="button" class="guide-pwa-install" id="btn-pwa-install">
+            ⬇️ Cài đặt nhanh 1 chạm lên Màn hình chính
+          </button>
+
+          <div class="guide-zalo-tip">
+            💡 <b>Mở link từ Zalo?</b> Bấm dấu <b>⋯</b> (góc trên phải) → chọn <b>Mở bằng Chrome</b> trước.
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num android">Bước 1</span>
+              <div class="guide-step-title">Bấm dấu 3 chấm dọc (⋮) góc trên phải Chrome</div>
+            </div>
+            <div class="guide-step-visual">
+              <svg viewBox="0 0 360 132" xmlns="http://www.w3.org/2000/svg">
+                <rect width="360" height="132" rx="10" fill="#dbeafe"/>
+                <rect width="360" height="52" rx="10" fill="#ffffff"/>
+                <rect y="40" width="360" height="12" fill="#ffffff"/>
+                <line x1="0" y1="52" x2="360" y2="52" stroke="#cbd5e1" stroke-width="1.2"/>
+                <rect x="16" y="12" width="248" height="28" rx="14" fill="#f1f5f9"/>
+                <text x="140" y="30" text-anchor="middle" fill="#334155" font-size="11" font-weight="600">🔒 khidongnambo.github.io</text>
+                <rect x="278" y="17" width="18" height="18" rx="4" fill="none" stroke="#475569" stroke-width="2"/>
+                <text x="287" y="30" text-anchor="middle" fill="#475569" font-size="10" font-weight="700">1</text>
+                <circle cx="328" cy="26" r="20" fill="#fee2e2" stroke="#dc2626" stroke-width="3"/>
+                <circle cx="328" cy="18" r="2.6" fill="#dc2626"/>
+                <circle cx="328" cy="26" r="2.6" fill="#dc2626"/>
+                <circle cx="328" cy="34" r="2.6" fill="#dc2626"/>
+                <line x1="328" y1="84" x2="328" y2="56" stroke="#dc2626" stroke-width="3.2"/>
+                <polygon points="328,47 320,60 336,60" fill="#dc2626"/>
+                <rect x="164" y="84" width="184" height="28" rx="14" fill="#dc2626"/>
+                <text x="256" y="102" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="800">CHẠM DẤU 3 CHẤM (⋮)</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num android">Bước 2</span>
+              <div class="guide-step-title">Chọn "Thêm vào màn hình chính" (hoặc "Cài đặt ứng dụng")</div>
+            </div>
+            <div class="guide-step-visual">
+              <svg viewBox="0 0 360 156" xmlns="http://www.w3.org/2000/svg">
+                <rect width="360" height="156" rx="10" fill="#cbd5e1"/>
+                <rect x="64" y="8" width="282" height="140" rx="12" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+                <text x="104" y="34" fill="#64748b" font-size="12" font-weight="600">Thẻ mới</text>
+                <rect x="78" y="22" width="14" height="14" rx="3" fill="none" stroke="#94a3b8" stroke-width="1.6"/>
+                <line x1="74" y1="45" x2="336" y2="45" stroke="#f1f5f9" stroke-width="1"/>
+                <text x="104" y="67" fill="#64748b" font-size="12" font-weight="600">Chia sẻ...</text>
+                <circle cx="85" cy="63" r="6" fill="none" stroke="#94a3b8" stroke-width="1.6"/>
+                <line x1="74" y1="78" x2="336" y2="78" stroke="#f1f5f9" stroke-width="1"/>
+                <rect x="70" y="84" width="270" height="44" rx="8" fill="#f0fdf4" stroke="#dc2626" stroke-width="2.6"/>
+                <rect x="80" y="95" width="15" height="22" rx="2.5" fill="none" stroke="#15803d" stroke-width="2"/>
+                <line x1="91" y1="106" x2="99" y2="106" stroke="#dc2626" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="95" y1="102" x2="95" y2="110" stroke="#dc2626" stroke-width="2.2" stroke-linecap="round"/>
+                <text x="106" y="103" fill="#0f172a" font-size="12.5" font-weight="800">Thêm vào màn hình chính</text>
+                <text x="106" y="120" fill="#15803d" font-size="10.5" font-weight="700">hoặc "Cài đặt ứng dụng"</text>
+                <line x1="16" y1="106" x2="58" y2="106" stroke="#dc2626" stroke-width="3.2"/>
+                <polygon points="67,106 54,99 54,113" fill="#dc2626"/>
+                <text x="14" y="92" fill="#b91c1c" font-size="10" font-weight="800">CHẠM</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num android">Bước 3</span>
+              <div class="guide-step-title">Bấm "Cài đặt" hoặc "Thêm" để hoàn tất</div>
+            </div>
+            <div class="guide-step-visual">
+              <div class="guide-done-grid">
+                <div class="guide-done-card">
+                  <div style="font-size:11px;font-weight:800;color:#0f172a;text-align:center;">Cài đặt ứng dụng</div>
+                  <div class="guide-app-icon-box">
+                    <img src="./apple-touch-icon.png" onerror="this.onerror=null;this.src='./logo-pvgas.jpg';" alt="PV GAS" />
+                  </div>
+                  <div class="guide-app-label">Tuyến Ống Khí Biển</div>
+                  <div style="width:100%;display:flex;justify-content:flex-end;gap:8px;align-items:center;margin-top:2px;">
+                    <span style="font-size:10px;color:#64748b;font-weight:700;">Hủy</span>
+                    <span class="guide-done-add-pill" style="background:#16a34a;">Cài đặt / Thêm</span>
+                  </div>
+                </div>
+                <div class="guide-done-arrow">➜</div>
+                <div class="guide-done-card dark-home">
+                  <div style="font-size:10px;color:#86efac;font-weight:700;">Màn hình chính Android</div>
+                  <div class="guide-app-icon-box" style="border-color:#4ade80;">
+                    <img src="./apple-touch-icon.png" onerror="this.onerror=null;this.src='./logo-pvgas.jpg';" alt="PV GAS" />
+                  </div>
+                  <div class="guide-app-label" style="color:#ffffff;">Tuyến Ống Khí Biển</div>
+                  <div class="guide-home-dots">
+                    <div class="guide-home-dot"></div>
+                    <div class="guide-home-dot"></div>
+                    <div class="guide-home-dot"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- HƯỚNG DẪN XEM BẢN ĐỒ TRÊN ỨNG DỤNG GOOGLE MAPS -->
+        <div class="guide-panel" id="guide-panel-gmaps">
+          <div class="guide-zalo-tip">
+            💡 <b>Trước khi xem:</b> Bấm biểu tượng <b>Google Maps</b> (góc trên phải bản đồ) ít nhất <b>1 lần khi có mạng</b> để tuyến ống tự lưu vào ứng dụng Google Maps.
+          </div>
+
+          <a class="guide-gmaps-open" href="https://www.google.com/maps/d/edit?mid=1qC55WXTnw55684LgirrN5vBfy888YDE&usp=sharing" target="_blank" rel="noopener noreferrer">
+            🗺️ Mở liên kết tuyến ống trên Google Maps
+          </a>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num gmaps">Bước 1</span>
+              <div class="guide-step-title">Mở ứng dụng Google Maps → chọn "Đã lưu"</div>
+            </div>
+            <div class="guide-step-visual">
+              <img class="guide-real-img" src="./huong-dan-gmaps-1.jpg" loading="lazy" decoding="async" alt="Bước 1 Google Maps: Chọn mục Đã lưu ở thanh dưới cùng" />
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num gmaps">Bước 2</span>
+              <div class="guide-step-title">Kéo xuống cuối trang → chọn "Bản đồ"</div>
+            </div>
+            <div class="guide-step-visual">
+              <img class="guide-real-img" src="./huong-dan-gmaps-2.jpg" loading="lazy" decoding="async" alt="Bước 2 Google Maps: Chọn mục Bản đồ" />
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-head">
+              <span class="guide-step-num gmaps">Bước 3</span>
+              <div class="guide-step-title">Chọn "Tuyến ống dẫn khí biển khu vực Đông Nam Bộ"</div>
+            </div>
+            <div class="guide-step-visual">
+              <img class="guide-real-img" src="./huong-dan-gmaps-3.jpg" loading="lazy" decoding="async" alt="Bước 3 Google Maps: Chọn Tuyến ống dẫn khí biển khu vực Đông Nam Bộ" />
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Hướng dẫn bật nhanh quyền GPS khi trình duyệt đang chặn -->
+  <div id="gps-help-modal" role="dialog" aria-label="Hướng dẫn bật quyền vị trí GPS">
+    <div class="gps-help-card">
+      <h3>📍 Cấp lại quyền vị trí GPS cho trình duyệt</h3>
+      <div class="gps-help-steps" id="gps-help-steps"></div>
+      <div class="gps-help-actions">
+        <button type="button" class="gps-help-retry" id="btn-gps-help-retry">🔄 Đã bật — Thử định vị lại</button>
+        <button type="button" class="gps-help-close" id="btn-gps-help-close">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Miễn trừ trách nhiệm hàng hải -->
+  <div id="disclaimer-modal">
+    <div class="disclaimer-card">
+      <h2>⚠️ Lưu ý An toàn Hàng hải</h2>
+      <p>Ứng dụng hiển thị hệ thống <b>09 tuyến ống dẫn khí biển PV GAS</b> cùng <b>Vùng an toàn 500m</b> và <b>Hành lang an toàn tuyến ống dẫn khí biển 02 Hải lý</b>, hỗ trợ hoạt động cả khi mất sóng ngoài khơi.</p>
+      <p>Dữ liệu chỉ mang tính chất hỗ trợ phòng ngừa mất an ninh, an toàn đường ống dẫn khí biển của Tổng Công ty Khí Việt Nam - PVGAS, <b>không thay thế hải đồ điện tử (ENC)</b> và các thiết bị hàng hải chính thức theo quy định.</p>
+      <p>Ứng dụng dùng <b>Bản đồ nền PV GAS</b> đóng gói sẵn, chạy cả khi mất mạng (đường bờ GSHHG – riêng khu tiếp bờ Vũng Tàu–Long Hải và Cà Mau hiệu chỉnh theo ảnh Sentinel-2 2016; biên giới đất liền và vùng độ sâu Natural Earth từ 200 m; phủ toàn bộ đất liền, vùng biển Việt Nam và hai quần đảo Hoàng Sa, Trường Sa) – chỉ để định hướng, <b>không dùng để dẫn đường</b>.</p>
+      <p>Ảnh vệ tinh <b>Sentinel-2 cloudless 2016</b> (EOX) chỉ hiển thị ven bờ, có thể không phản ánh hiện trạng mới nhất.</p>
+      <p>📊 Ứng dụng ghi nhận số lượt mở (mã thiết bị ngẫu nhiên, hệ điều hành; <b>không thu thập vị trí</b>) để thống kê.</p>
+      <button id="btn-accept-disclaimer">Tôi hiểu và Đồng ý</button>
+      <div class="app-version" id="app-version">Phiên bản v1.0 · 20/12/2026</div>
+    </div>
+  </div>
+
+  <!-- Thẻ gợi ý thêm nhanh ra Màn hình chính sau khi đồng ý miễn trừ -->
+  <div id="install-callout" role="dialog" aria-label="Gợi ý thêm vào màn hình chính">
+    <div class="callout-arrow-topright">Nhấn dấu ⋯ ở góc trên bên phải ↗</div>
+    <div class="callout-row">
+      <div class="callout-icon">
+        <img src="./apple-touch-icon.png" onerror="this.onerror=null;this.src='./logo-pvgas.jpg';" alt="PV GAS" />
+      </div>
+      <div class="callout-text">
+        <div class="callout-title" id="callout-title">Thêm PV GAS ra Màn hình chính</div>
+        <div class="callout-desc" id="callout-desc"></div>
+      </div>
+      <button type="button" class="callout-close" id="btn-callout-close" aria-label="Đóng">✕</button>
+    </div>
+    <div class="callout-actions" id="callout-actions"></div>
+    <div class="callout-arrow-down">▼ Nhấn nút Chia sẻ (Share) ở cạnh dưới Safari ▼</div>
+  </div>
+
+
+  <!-- v1.10.1: mọi tệp cùng một cấp (không thư mục con). v1.9.9: Leaflet 1.9.4 đóng gói kèm ứng dụng (không phụ thuộc CDN); bỏ Turf.js – dùng hàm khoảng cách tự viết (đã kiểm chứng) -->
+  <script src="./leaflet.js"></script>
+  <script src="./basemap-data.js"></script>
+  <script src="./pipelines-data.js"></script>
+  <script>
+
+    // =========================================================================
+    // BỘ ĐẾM LƯỢT TRUY CẬP NGẦM (ONLINE + OFFLINE) - CHỈ QUẢN TRỊ XEM TRÊN SHEETS
+    // Dán đường link Web App của Google Apps Script vào giữa dấu nháy kép bên dưới:
+    const APP_VERSION = 'v1.0'; // phiên bản ứng dụng (đổi cùng CACHE_NAME trong sw.js)
+
+    // v1.10.0: KHÓA PHÓNG TO TRANG (giao diện luôn giữ tỷ lệ 100%; bản đồ vẫn chụm/cuộn để phóng to bình thường)
+    //  - iOS Safari bỏ qua user-scalable=no -> chặn cử chỉ gesturestart/gesturechange (Leaflet dùng sự kiện touch nên không ảnh hưởng)
+    //  - chụm 2 ngón ngoài bản đồ; Ctrl/⌘ + cuộn (và chụm trên bàn rê) ngoài bản đồ; phím Ctrl/⌘ + / - / 0
+    (function lockPageZoom() {
+      const opt = { passive: false };
+      const inMap = (t) => { const m = document.getElementById('map'); return !!(m && t && t.nodeType === 1 && m.contains(t)); };
+      ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) =>
+        document.addEventListener(ev, (e) => { e.preventDefault(); }, opt));
+      document.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches.length > 1 && !inMap(e.target)) e.preventDefault();
+      }, opt);
+      window.addEventListener('wheel', (e) => {
+        if ((e.ctrlKey || e.metaKey) && !inMap(e.target)) e.preventDefault();
+      }, opt);
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '_', '0'].includes(e.key)) e.preventDefault();
+      });
+    })();
+    const GAS_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbxMkH0z95k8oA4XNlMBfwizw-Dv06tPrXJ010hhgaENUMZDU1ghrrV1-vU23Tj-Nha5SA/exec";
+    // =========================================================================
+    (function initSilentAnalytics() {
+      const QUEUE_KEY = 'pvgas_visit_queue_v2';
+      const DEVICE_KEY = 'pvgas_device_id_v2';
+      const LAST_SESSION_KEY = 'pvgas_last_session_ts';
+      const SESSION_GAP_MS = 30 * 60 * 1000; // 30 phút tính 1 phiên mới nếu mở lại từ nền
+      let isSyncing = false;
+      let memoryDeviceId = null;
+      let memoryQueue = [];
+      let memoryLastTs = 0;
+
+      function safeGet(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+      }
+      function safeSet(key, val) {
+        try { localStorage.setItem(key, val); return true; } catch (e) { return false; }
+      }
+
+      function getDeviceId() {
+        let id = safeGet(DEVICE_KEY) || memoryDeviceId;
+        if (!id) {
+          id = 'DEV-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+          memoryDeviceId = id;
+          safeSet(DEVICE_KEY, id);
+        }
+        return id;
+      }
+
+      function getOS() {
+        const ua = navigator.userAgent || '';
+        if (/android/i.test(ua)) return 'Android';
+        if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'iOS';
+        return 'Máy tính (PC)';
+      }
+
+      function getDisplayMode() {
+        try {
+          if ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true) {
+            return 'App (PWA)';
+          }
+        } catch (e) {}
+        return 'Trình duyệt';
+      }
+
+      function readQueue() {
+        try {
+          const raw = safeGet(QUEUE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        } catch (e) {}
+        return memoryQueue.slice();
+      }
+
+      function writeQueue(q) {
+        memoryQueue = q.slice();
+        safeSet(QUEUE_KEY, JSON.stringify(q));
+      }
+
+      function recordVisit() {
+        try {
+          const now = Date.now();
+          memoryLastTs = now;
+          safeSet(LAST_SESSION_KEY, String(now));
+          const queue = readQueue();
+          queue.push({
+            ts: new Date(now).toISOString(),
+            mode: navigator.onLine ? 'Online' : 'Offline'
+          });
+          if (queue.length > 500) queue.splice(0, queue.length - 500);
+          writeQueue(queue);
+        } catch (e) {}
+      }
+
+      function syncVisits() {
+        if (isSyncing) return;
+        if (!GAS_WEBAPP_URL || !GAS_WEBAPP_URL.startsWith('https://')) return;
+        if (!navigator.onLine) return;
+
+        const queue = readQueue();
+        if (!queue.length) return;
+
+        isSyncing = true;
+        const batchCount = queue.length;
+        const payload = {
+          deviceId: getDeviceId(),
+          os: getOS(),
+          displayMode: getDisplayMode(),
+          appVersion: APP_VERSION,
+          events: queue
+        };
+
+        fetch(GAS_WEBAPP_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          keepalive: true,
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        })
+        .then(() => {
+          try {
+            const currentQueue = readQueue();
+            currentQueue.splice(0, batchCount);
+            writeQueue(currentQueue);
+          } catch (e) {}
+        })
+        .catch(() => {
+          // Giữ nguyên hàng đợi để tự đồng bộ lại khi có sóng ổn định
+        })
+        .finally(() => {
+          isSyncing = false;
+        });
+      }
+
+      // Ghi nhận ngay khi mở ứng dụng (kèm chống đếm trùng nếu tải lại trang liên tiếp < 10 giây)
+      const prevTs = Number(safeGet(LAST_SESSION_KEY) || memoryLastTs || 0);
+      if (Math.abs(Date.now() - prevTs) > 10000) {
+        recordVisit();
+      }
+      setTimeout(syncVisits, 1800);
+
+      // Tự đồng bộ ngay khi tàu về bờ có sóng 4G/Wi-Fi
+      window.addEventListener('online', syncVisits);
+
+      // Ghi nhận phiên mới nếu người dùng quay lại app sau > 30 phút
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          const lastTs = Number(safeGet(LAST_SESSION_KEY) || memoryLastTs || 0);
+          if (Math.abs(Date.now() - lastTs) > SESSION_GAP_MS) {
+            recordVisit();
+          }
+          syncVisits();
+        }
+      });
+    })();
+
+    // 1. Đăng ký Service Worker chạy Offline (an toàn cả khi mở file://)
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    // Quản lý sự kiện cài đặt PWA (bắt sớm trước khi người dùng bấm Đồng ý miễn trừ)
+    let deferredInstallPrompt = null;
+    let pendingAndroidCallout = false;
+
+    function isRunningStandalone() {
+      try {
+        if ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true) {
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    function detectClientEnv() {
+      const ua = navigator.userAgent || '';
+      const isAndroid = /android/i.test(ua);
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isIOSChrome = isIOS && /CriOS/i.test(ua);
+      const isZalo = /Zalo/i.test(ua);
+      const isInAppOther = /FBAN|FBAV|Instagram|Line\/|MicroMessenger/i.test(ua);
+      return {
+        isAndroid,
+        isIOS,
+        isIOSChrome,
+        isMobile: isAndroid || isIOS,
+        isZalo,
+        isInApp: isZalo || isInAppOther
+      };
+    }
+
+    function closeInstallCallout(rememberDismiss) {
+      const el = document.getElementById('install-callout');
+      if (el) {
+        el.classList.remove('open', 'pos-top', 'show-ios-arrow', 'show-zalo-arrow');
+        el.style.bottom = '';
+        el.style.top = '';
+      }
+      pendingAndroidCallout = false;
+      if (rememberDismiss) {
+        try { localStorage.setItem('pvgas_a2hs_dismissed_v1', '1'); } catch (e) {}
+      }
+    }
+
+    async function triggerNativePwaInstall() {
+      if (!deferredInstallPrompt) return false;
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      const guideInstallBtn = document.getElementById('btn-pwa-install');
+      if (guideInstallBtn) guideInstallBtn.classList.remove('show');
+      try {
+        promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          closeInstallCallout(true);
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // v6.4: Đặt thẻ gợi ý cài đặt phía trên thanh nút dưới cùng để KHÔNG che nút SOS / bảng thông số
+    function positionInstallCallout() {
+      const el = document.getElementById('install-callout');
+      if (!el || !el.classList.contains('open') || el.classList.contains('pos-top')) return;
+      const dock = document.getElementById('bottom-dock');
+      if (!dock) return;
+      const dockTop = dock.getBoundingClientRect().top;
+      const viewportH = window.innerHeight || document.documentElement.clientHeight;
+      el.style.bottom = Math.max(12, Math.round(viewportH - dockTop + 8)) + 'px';
+      el.style.top = 'auto';
+    }
+    window.addEventListener('resize', () => setTimeout(positionInstallCallout, 150));
+
+    function renderInstallCallout(mode) {
+      if (isRunningStandalone()) return;
+      const el = document.getElementById('install-callout');
+      const titleEl = document.getElementById('callout-title');
+      const descEl = document.getElementById('callout-desc');
+      const actionsEl = document.getElementById('callout-actions');
+      if (!el || !titleEl || !descEl || !actionsEl) return;
+
+      el.classList.remove('pos-top', 'show-ios-arrow', 'show-zalo-arrow');
+      actionsEl.innerHTML = '';
+
+      if (mode === 'zalo') {
+        const env = detectClientEnv();
+        const targetBrowser = env.isIOS ? 'Safari' : 'Chrome';
+        el.classList.add('pos-top', 'show-zalo-arrow');
+        titleEl.innerText = 'Đang mở link bên trong Zalo / Ứng dụng';
+        descEl.innerHTML = `Để thêm logo <b>PV GAS</b> ra Màn hình chính, hãy bấm dấu <b>⋯</b> ở góc trên bên phải → chọn <b>Mở bằng ${targetBrowser}</b>.`;
+
+        const btnGuide = document.createElement('button');
+        btnGuide.type = 'button';
+        btnGuide.className = 'callout-btn-guide';
+        btnGuide.innerText = '📖 Xem hình hướng dẫn';
+        btnGuide.onclick = () => { closeInstallCallout(false); openGuideModal(); };
+
+        const btnLater = document.createElement('button');
+        btnLater.type = 'button';
+        btnLater.className = 'callout-btn-later';
+        btnLater.innerText = 'Đã hiểu';
+        btnLater.onclick = () => closeInstallCallout(true);
+
+        actionsEl.appendChild(btnGuide);
+        actionsEl.appendChild(btnLater);
+        el.classList.add('open');
+        positionInstallCallout();
+        return;
+      }
+
+      if (mode === 'ios') {
+        const env = detectClientEnv();
+        if (env.isIOSChrome) {
+          el.classList.add('pos-top');
+          titleEl.innerText = 'Thêm PV GAS ra Màn hình chính (iOS)';
+          descEl.innerHTML = `Nhấn biểu tượng <b>Chia sẻ</b> ở góc trên bên phải thanh địa chỉ Chrome (hoặc mở bằng <b>Safari</b>) → chọn <b>Thêm vào MH chính</b> → bấm <b>Thêm</b>.`;
+        } else {
+          el.classList.add('show-ios-arrow');
+          titleEl.innerText = 'Thêm PV GAS ra Màn hình chính';
+          descEl.innerHTML = `Bấm biểu tượng <b>Menu / Chia sẻ</b> <span class="ios-share-inline"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg></span> ở thanh dưới Safari → <b>Thêm vào MH chính</b> → <b>Thêm</b>.`;
+        }
+
+        const btnGuide = document.createElement('button');
+        btnGuide.type = 'button';
+        btnGuide.className = 'callout-btn-guide';
+        btnGuide.innerText = '📖 Xem hình chi tiết';
+        btnGuide.onclick = () => { closeInstallCallout(false); openGuideModal(); };
+
+        const btnLater = document.createElement('button');
+        btnLater.type = 'button';
+        btnLater.className = 'callout-btn-later';
+        btnLater.innerText = 'Để sau';
+        btnLater.onclick = () => closeInstallCallout(true);
+
+        actionsEl.appendChild(btnGuide);
+        actionsEl.appendChild(btnLater);
+        el.classList.add('open');
+        positionInstallCallout();
+        return;
+      }
+
+      if (mode === 'android-ready') {
+        titleEl.innerText = 'Cài đặt ứng dụng PV GAS (1 chạm)';
+        descEl.innerHTML = 'Thêm biểu tượng <b>PV GAS</b> ra Màn hình chính để mở nhanh và dùng Offline ngoài khơi.';
+
+        const btnInstall = document.createElement('button');
+        btnInstall.type = 'button';
+        btnInstall.className = 'callout-btn-primary';
+        btnInstall.innerText = '⬇️ Cài đặt ngay';
+        btnInstall.onclick = () => { triggerNativePwaInstall(); };
+
+        const btnLater = document.createElement('button');
+        btnLater.type = 'button';
+        btnLater.className = 'callout-btn-later';
+        btnLater.innerText = 'Để sau';
+        btnLater.onclick = () => closeInstallCallout(true);
+
+        actionsEl.appendChild(btnInstall);
+        actionsEl.appendChild(btnLater);
+        el.classList.add('open');
+        positionInstallCallout();
+        return;
+      }
+
+      if (mode === 'android-manual') {
+        pendingAndroidCallout = true;
+        titleEl.innerText = 'Thêm PV GAS ra Màn hình chính';
+        descEl.innerHTML = 'Nhấn dấu <b>3 chấm (⋮)</b> góc trên bên phải Chrome → chọn <b>Thêm vào màn hình chính</b> (hoặc <b>Cài đặt ứng dụng</b>).';
+
+        const btnGuide = document.createElement('button');
+        btnGuide.type = 'button';
+        btnGuide.className = 'callout-btn-guide';
+        btnGuide.innerText = '📖 Xem hình hướng dẫn';
+        btnGuide.onclick = () => { closeInstallCallout(false); openGuideModal(); };
+
+        const btnLater = document.createElement('button');
+        btnLater.type = 'button';
+        btnLater.className = 'callout-btn-later';
+        btnLater.innerText = 'Để sau';
+        btnLater.onclick = () => closeInstallCallout(true);
+
+        actionsEl.appendChild(btnGuide);
+        actionsEl.appendChild(btnLater);
+        el.classList.add('open');
+        positionInstallCallout();
+      }
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const installBtn = document.getElementById('btn-pwa-install');
+      if (installBtn) installBtn.classList.add('show');
+      if (pendingAndroidCallout && !isRunningStandalone()) {
+        pendingAndroidCallout = false;
+        renderInstallCallout('android-ready');
+      }
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      const installBtn = document.getElementById('btn-pwa-install');
+      if (installBtn) installBtn.classList.remove('show');
+      closeInstallCallout(true);
+    });
+
+    document.getElementById('btn-callout-close').onclick = () => {
+      closeInstallCallout(true);
+    };
+
+    function handlePostDisclaimerInstallFlow() {
+      if (isRunningStandalone()) return null;
+      let alreadyDismissed = false;
+      try { alreadyDismissed = !!localStorage.getItem('pvgas_a2hs_dismissed_v1'); } catch (e) {}
+      if (alreadyDismissed) return null;
+
+      const env = detectClientEnv();
+      if (!env.isMobile) return null;
+
+      if (env.isInApp) {
+        renderInstallCallout('zalo');
+        return null;
+      }
+
+      if (env.isAndroid) {
+        if (deferredInstallPrompt) {
+          // Kích hoạt trực tiếp hộp thoại cài đặt gốc của Android trong cùng thao tác nhấn
+          return triggerNativePwaInstall();
+        } else {
+          renderInstallCallout('android-manual');
+          return null;
+        }
+      }
+
+      if (env.isIOS) {
+        renderInstallCallout('ios');
+        return null;
+      }
+      return null;
+    }
+
+    // Miễn trừ trách nhiệm lần đầu (bọc try/catch chống lỗi trên trình duyệt ẩn danh iOS/Android)
+    let disclaimerAccepted = false;
+    try {
+      disclaimerAccepted = !!localStorage.getItem('pvgas_disclaimer_v2');
+    } catch (e) {}
+    let isFirstDisclaimerFlow = !disclaimerAccepted;
+    if (!disclaimerAccepted) {
+      document.getElementById('disclaimer-modal').classList.add('open');
+    }
+    document.getElementById('btn-accept-disclaimer').onclick = () => {
+      try { localStorage.setItem('pvgas_disclaimer_v2', '1'); } catch (e) {}
+      disclaimerAccepted = true;
+      document.getElementById('disclaimer-modal').classList.remove('open');
+      if (typeof L === 'undefined') return; // v1.0: chưa có thư viện bản đồ -> không khởi động GPS
+      if (isFirstDisclaimerFlow) {
+        isFirstDisclaimerFlow = false;
+        const androidInstallPromise = handlePostDisclaimerInstallFlow();
+        if (androidInstallPromise && typeof androidInstallPromise.finally === 'function') {
+          androidInstallPromise.finally(() => {
+            if (watchId === null) requestGPS(false);
+          });
+        } else {
+          // Gọi GPS ĐỒNG BỘ ngay trong cú chạm nút Đồng ý để giữ nguyên User Gesture trên iOS Safari
+          if (watchId === null) requestGPS(true);
+        }
+      } else if (watchId === null) {
+        requestGPS(true);
+      }
+    };
+
+    // Bảo vệ trường hợp mở lần đầu tiên khi chưa có mạng và chưa lưu đệm thư viện bản đồ
+    if (typeof L === 'undefined') {
+      document.getElementById('alert-banner').innerText = '⚠️ Cần kết nối mạng ở lần mở đầu tiên để tải thư viện bản đồ.';
+      // v1.0: vẫn cho phép gọi đường dây nóng SOS dù chưa tải được bản đồ
+      document.getElementById('btn-sos').onclick = () => {
+        document.getElementById('sos-content').innerHTML = `
+          <div class="sos-section-label">Danh bạ đường dây nóng trực ban 24/7</div>
+          <a href="tel:18009407" class="sos-item"><div class="sos-item-name">🛢️ Các tuyến ống Chi nhánh Khí Đông Nam Bộ</div><div class="sos-item-num">1800 9407</div></a>
+          <a href="tel:02543864222" class="sos-item"><div class="sos-item-name">🛢️ Tuyến ống dẫn khí Nam Côn Sơn 1</div><div class="sos-item-num">02543 864 222</div></a>
+          <a href="tel:02903650076" class="sos-item"><div class="sos-item-name">🛢️ Tuyến ống dẫn khí PM3 – Cà Mau</div><div class="sos-item-num">02903 650 076</div></a>`;
+        document.getElementById('sos-modal').classList.add('open');
+      };
+      document.getElementById('btn-close-sos').onclick = () => document.getElementById('sos-modal').classList.remove('open');
+      throw new Error('Leaflet library not loaded');
+    }
+
+    // 2. Khởi tạo bản đồ & 02 lớp bản đồ nền
+    // v1.3: bỏ giới hạn vùng xem và mức thu nhỏ – người dùng kéo, thu phóng bản đồ tự do
+    const map = L.map('map', {
+      zoomControl: true
+    }).setView([9.65, 107.65], 8);
+
+    // Nút về vị trí hiện tại nằm ngay bên dưới Icon Zoom (+/-)
+    let locateLinkEl = null;
+    const LocateControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd: function() {
+        const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-locate');
+        const link = L.DomUtil.create('a', '', container);
+        link.href = '#';
+        link.title = 'Về vị trí hiện tại';
+        link.setAttribute('role', 'button');
+        link.setAttribute('aria-label', 'Về vị trí hiện tại');
+        link.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg>`;
+        locateLinkEl = link;
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.on(link, 'click', (e) => {
+          L.DomEvent.preventDefault(e);
+          goToCurrentLocation();
+        });
+        return container;
+      }
+    });
+    new LocateControl().addTo(map);
+
+    // Nút bật/tắt công cụ Đo khoảng cách nằm ngay bên dưới nút Vị trí hiện tại
+    let measureLinkEl = null;
+    const MeasureControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd: function() {
+        const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-measure');
+        const link = L.DomUtil.create('a', '', container);
+        link.href = '#';
+        link.title = 'Đo khoảng cách trên bản đồ (Hải lý / Mét)';
+        link.setAttribute('role', 'button');
+        link.setAttribute('aria-label', 'Đo khoảng cách');
+        link.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>`;
+        measureLinkEl = link;
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.on(link, 'click', (e) => {
+          L.DomEvent.preventDefault(e);
+          toggleMeasureMode();
+        });
+        return container;
+      }
+    });
+    new MeasureControl().addTo(map);
+
+    // Icon thông báo miễn trừ trách nhiệm đặt bên trái, ngay phía dưới Icon thước đo
+    const DisclaimerControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd: function() {
+        const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-disclaimer');
+        const link = L.DomUtil.create('a', '', container);
+        link.href = '#';
+        link.title = 'Thông báo miễn trừ trách nhiệm';
+        link.setAttribute('role', 'button');
+        link.setAttribute('aria-label', 'Thông báo miễn trừ trách nhiệm');
+        link.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.on(link, 'click', (e) => {
+          L.DomEvent.preventDefault(e);
+          document.getElementById('disclaimer-modal').classList.add('open');
+        });
+        return container;
+      }
+    });
+    new DisclaimerControl().addTo(map);
+
+    // Logo PV GAS ở góc dưới cùng bên trái bản đồ
+    const LogoControl = L.Control.extend({
+      options: { position: 'bottomleft' },
+      onAdd: function() {
+        const div = L.DomUtil.create('div', 'pvgas-logo-control');
+        div.innerHTML = `<img src="./logo-pvgas.jpg" alt="PV GAS" /><div class="pvgas-logo-caption"><span>Chi nhánh Khí</span><span>Đông Nam Bộ<span class="reg-mark">&reg;</span></span></div>`;
+        return div;
+      }
+    });
+    new LogoControl().addTo(map);
+
+    // Hiển thị tọa độ vị trí con trỏ chuột ngay phía trên dòng bản quyền Leaflet (góc dưới bên phải)
+    let cursorCoordsEl = null;
+    let cursorCoordsMode = 'dms'; // 'dms' | 'dd' (chạm để chuyển đổi nhanh giữa DMS và Độ thập phân)
+    let lastCursorLatLng = map.getCenter();
+
+    function formatCursorDMS(deg, isLat) {
+      const dir = deg >= 0 ? (isLat ? 'N' : 'E') : (isLat ? 'S' : 'W');
+      const totalTenths = Math.round(Math.abs(deg) * 36000);
+      const d = String(Math.floor(totalTenths / 36000)).padStart(isLat ? 2 : 3, '0');
+      const rem = totalTenths % 36000;
+      const m = String(Math.floor(rem / 600)).padStart(2, '0');
+      const s = ((rem % 600) / 10).toFixed(1).padStart(4, '0');
+      return `${d}°${m}'${s}"${dir}`;
+    }
+
+    function updateCursorCoordsDisplay(latlng) {
+      if (!cursorCoordsEl || !latlng) return;
+      const p = typeof latlng.wrap === 'function' ? latlng.wrap() : latlng;
+      if (!isFinite(p.lat) || !isFinite(p.lng)) return;
+      lastCursorLatLng = p;
+      let coordText;
+      if (cursorCoordsMode === 'dd') {
+        const latDir = p.lat >= 0 ? 'N' : 'S';
+        const lngDir = p.lng >= 0 ? 'E' : 'W';
+        coordText = `⌖ ${Math.abs(p.lat).toFixed(5)}°${latDir}, ${Math.abs(p.lng).toFixed(5)}°${lngDir}`;
+      } else {
+        coordText = `⌖ ${formatCursorDMS(p.lat, true)} ${formatCursorDMS(p.lng, false)}`;
+      }
+      cursorCoordsEl.textContent = coordText;
+    }
+
+    const CursorCoordsControl = L.Control.extend({
+      options: { position: 'bottomright' },
+      onAdd: function() {
+        const div = L.DomUtil.create('div', 'leaflet-control cursor-coords-control');
+        div.id = 'cursor-coords-box';
+        div.title = 'Tọa độ vị trí con trỏ chuột (WGS84) — Chạm để đổi định dạng DMS / Độ thập phân';
+        div.setAttribute('aria-label', 'Tọa độ vị trí con trỏ chuột');
+        cursorCoordsEl = div;
+        L.DomEvent.disableClickPropagation(div);
+        L.DomEvent.on(div, 'mousemove', L.DomEvent.stopPropagation);
+        L.DomEvent.on(div, 'click', (e) => {
+          L.DomEvent.preventDefault(e);
+          cursorCoordsMode = (cursorCoordsMode === 'dms') ? 'dd' : 'dms';
+          updateCursorCoordsDisplay(lastCursorLatLng);
+        });
+        updateCursorCoordsDisplay(lastCursorLatLng);
+        return div;
+      }
+    });
+    new CursorCoordsControl().addTo(map);
+
+    map.on('mousemove', (e) => {
+      updateCursorCoordsDisplay(e.latlng);
+    });
+    map.on('click', (e) => {
+      updateCursorCoordsDisplay(e.latlng);
+    });
+
+    // v6.4: BẢN ĐỒ NỀN OFFLINE (đường bờ + vùng độ sâu) – nằm DƯỚI lớp ô bản đồ online.
+    // Khi có mạng: ô ảnh vệ tinh (nếu chọn) phủ lên trên. Khi mất mạng: ô bản đồ trống -> tự lộ ra nền Offline.
+    map.createPane('offlineBasePane');
+    map.getPane('offlineBasePane').style.zIndex = 150;
+    map.getPane('offlineBasePane').style.pointerEvents = 'none';
+    const offlineBase = L.layerGroup().addTo(map);
+    const offlineBaseOnly = L.layerGroup(); // lựa chọn "chỉ dùng nền Offline" trong menu lớp bản đồ
+    (function buildOfflineBasemap() {
+      const bm = window.BASEMAP_DATA;
+      if (!bm || !bm.features) return;
+      const renderer = L.canvas({ pane: 'offlineBasePane', padding: 0.3 });
+      // Các đường cắt dùng khi dựng dữ liệu (khung chi tiết, khung 2 quần đảo, khung tổng) – không phải đường bờ thật
+      const CUT_LATS = [5.0, 6.0, 6.3, 12.0, 12.1, 15.6, 17.3, 24.0];
+      const CUT_LNGS = [101.5, 102.5, 110.6, 111.0, 111.3, 113.2, 117.5, 119.0];
+      const near = (v, arr) => arr.some(c => Math.abs(v - c) < 1e-6);
+      const isCutSegment = (a, b) => (Math.abs(a[1] - b[1]) < 1e-9 && near(a[1], CUT_LATS)) ||
+                                      (Math.abs(a[0] - b[0]) < 1e-9 && near(a[0], CUT_LNGS));
+      const depthFill = { 200: '#b4d2e8', 1000: '#97bfdf', 2000: '#7eacd3', 3000: '#6699c6', 4000: '#5085b8' };
+      const ordered = bm.features.slice().sort((a, b) => {
+        const rank = f => f.properties.k === 'depth' ? f.properties.d : (f.properties.k === 'land' ? 99999 : (f.properties.k === 'seam' ? 99999.3 : (f.properties.k === 'border' ? 99999.5 : 100000)));
+        return rank(a) - rank(b);
+      });
+      ordered.forEach(f => {
+        const k = f.properties.k;
+        if (k === 'depth') {
+          L.geoJSON(f, { renderer, interactive: false, pane: 'offlineBasePane',
+            style: { stroke: true, color: '#5b8db8', weight: 0.8, opacity: 0.8, fillColor: depthFill[f.properties.d] || '#5085b8', fillOpacity: 1 }
+          }).addTo(offlineBase);
+        } else if (k === 'land') {
+          // v1.0: đa giác đất chỉ tô nền; đường bờ vẽ riêng, bỏ các cạnh nằm trên mép cắt giữa các vùng chi tiết
+          L.geoJSON(f, { renderer, interactive: false, pane: 'offlineBasePane',
+            style: { stroke: true, color: '#f2eee1', weight: 1.5, opacity: 1, fillColor: '#f2eee1', fillOpacity: 1 } // viền cùng màu đất để lấp khe khử răng cưa giữa các mảng
+          }).addTo(offlineBase);
+          const rings = f.geometry.type === 'Polygon' ? f.geometry.coordinates : [].concat(...f.geometry.coordinates);
+          const coastParts = [];
+          rings.forEach(ring => {
+            let cur = [];
+            for (let i = 0; i < ring.length - 1; i++) {
+              const a = ring[i], b = ring[i + 1];
+              if (isCutSegment(a, b)) {
+                if (cur.length > 1) coastParts.push(cur);
+                cur = [];
+              } else {
+                if (!cur.length) cur.push([a[1], a[0]]);
+                cur.push([b[1], b[0]]);
+              }
+            }
+            if (cur.length > 1) coastParts.push(cur);
+          });
+          if (coastParts.length) {
+            L.polyline(coastParts, { renderer, interactive: false, pane: 'offlineBasePane', color: '#57534e', weight: 1, opacity: 1 }).addTo(offlineBase);
+          }
+        } else if (k === 'label') {
+          const [lng, lat] = f.geometry.coordinates;
+          L.marker([lat, lng], { pane: 'offlineBasePane', interactive: false, keyboard: false,
+            icon: L.divIcon({ className: 'offline-label' + (f.properties.sea ? ' sea' : ''), html: `<span>${f.properties.n}</span>`, iconSize: [0, 0] })
+          }).addTo(offlineBase);
+        } else if (k === 'seam') {
+          // v1.0: phủ màu đất lên mép cắt giữa các vùng chi tiết (không phải đường bờ thật)
+          L.geoJSON(f, { renderer, interactive: false, pane: 'offlineBasePane',
+            style: { color: '#f2eee1', weight: 3, opacity: 1, lineCap: 'butt' }
+          }).addTo(offlineBase);
+        } else if (k === 'border') {
+          // v1.0: biên giới đất liền (Natural Earth – góc nhìn Việt Nam); biên giới Việt Nam nét đậm hơn
+          L.geoJSON(f, { renderer, interactive: false, pane: 'offlineBasePane',
+            style: f.properties.vn
+              ? { color: '#9a3412', weight: 1.6, opacity: 0.9, dashArray: '6,3' }
+              : { color: '#78716c', weight: 1, opacity: 0.8, dashArray: '4,3' }
+          }).addTo(offlineBase);
+        }
+      });
+      // v1.9.2: đường bờ khu tiếp bờ hiệu chỉnh theo Sentinel-2 cloudless 2016 (CC BY 4.0) – bắt buộc ghi nguồn
+      map.attributionControl.addAttribution('GSHHG/NE · bờ khu tiếp bờ: <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016</a> © EOX, CC BY 4.0');
+    })();
+
+    // v1.1: BẢN ĐỒ NỀN PV GAS (mặc định) = nền Offline đóng gói sẵn ở trên (đường bờ GSHHG, biên giới và độ sâu
+    // Natural Earth – góc nhìn Việt Nam). Chạy hoàn toàn không cần mạng, thể hiện đúng chủ quyền. Đã bỏ hai lớp Esri.
+    offlineBaseOnly.addTo(map);
+
+    // Bản đồ nền 2 (v1.1): Ảnh vệ tinh Sentinel-2 cloudless 2016 (EOX, giấy phép CC BY 4.0, không cần khóa API).
+    // Chỉ tải ảnh trong 04 khung ven bờ Việt Nam (đất liền + vùng biển gần bờ và đảo ven bờ); ngoài khơi tự lộ nền PV GAS.
+    // Độ phân giải gốc 10 m (~zoom 14). v1.7: khi chọn lớp này, bản đồ giới hạn phóng to tối đa mức 14 (không vỡ hạt).
+    const S2_COAST_BOUNDS = [
+      L.latLngBounds([20.0, 102.1], [23.4, 108.3]),  // Bắc Bộ + Vịnh Bắc Bộ (Cô Tô, Bạch Long Vĩ)
+      L.latLngBounds([16.0, 103.8], [20.0, 108.0]),  // Bắc Trung Bộ (Cồn Cỏ)
+      L.latLngBounds([10.9, 105.5], [16.0, 109.6]),  // Nam Trung Bộ (Cù Lao Chàm, Lý Sơn)
+      L.latLngBounds([8.3, 103.4], [10.9, 109.1])    // Nam Bộ (Côn Đảo, Phú Quốc, Thổ Chu, Phú Quý)
+    ];
+    const S2_ATTRIBUTION = '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless – https://s2maps.eu</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0';
+    const satelliteBase = L.layerGroup(S2_COAST_BOUNDS.map((b, i) =>
+      L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', {
+        bounds: b,
+        maxNativeZoom: 14,
+        maxZoom: 18,
+        keepBuffer: 1,               // v1.7: giữ ít ô ngoài màn hình -> giảm số ô tải đồng thời
+        updateWhenZooming: false,    // v1.7: chỉ tải ô khi đã thu phóng xong
+        attribution: i === 0 ? S2_ATTRIBUTION : ''
+      })
+    ));
+
+    // v1.0: LỚP NHÃN CHỦ QUYỀN – luôn hiển thị trên mọi bản đồ nền (kể cả nền Offline)
+    map.createPane('sovereigntyPane');
+    map.getPane('sovereigntyPane').style.zIndex = 450;
+    map.getPane('sovereigntyPane').style.pointerEvents = 'none';
+    const sovereigntyLabels = L.layerGroup().addTo(map);
+    const syncZoomClass = () => document.getElementById('map').classList.toggle('zoom-low', map.getZoom() < 7);
+    map.on('zoomend', syncZoomClass);
+    syncZoomClass();
+    [
+      { lat: 16.50, lng: 112.00, cls: '', html: '<div><span class="sl-name">QUẦN ĐẢO<br>HOÀNG SA</span><br><span class="sl-sub">(Việt Nam)</span></div>' },
+      { lat: 9.60, lng: 114.00, cls: '', html: '<div><span class="sl-name">QUẦN ĐẢO<br>TRƯỜNG SA</span><br><span class="sl-sub">(Việt Nam)</span></div>' },
+      { lat: 13.30, lng: 112.60, cls: ' sea', html: '<div>BIỂN ĐÔNG</div>' }
+    ].forEach(lb => {
+      L.marker([lb.lat, lb.lng], {
+        pane: 'sovereigntyPane', interactive: false, keyboard: false,
+        icon: L.divIcon({ className: 'sovereignty-label' + lb.cls, html: lb.html, iconSize: [0, 0] })
+      }).addTo(sovereigntyLabels);
+    });
+
+    // 5 nhóm lớp dữ liệu tuyến ống từ KML
+    const layerPipelines = L.featureGroup().addTo(map);
+    const layerBuf500 = L.layerGroup().addTo(map);
+    const layerBuf2NM = L.layerGroup().addTo(map);
+    const layerStations = L.layerGroup();
+    const layerKPOfficial = L.layerGroup();
+    const layerKPCalc = L.layerGroup();
+
+    const baseMaps = {
+      "🗺️ Bản đồ nền PV GAS (chạy cả khi không có mạng)": offlineBaseOnly,
+      "🛰️ Ảnh vệ tinh ven bờ (Sentinel-2)": satelliteBase
+    };
+    const overlayMaps = {
+      "🔴 Tim 09 tuyến ống": layerPipelines,
+      "⛔ Vùng an toàn 500m": layerBuf500,
+      "⚠️ Hành lang an toàn tuyến ống dẫn khí biển 02 Hải lý": layerBuf2NM,
+      "📍 Tên điểm / Mốc công bố": layerStations,
+      "🟨 Điểm KP công bố": layerKPOfficial,
+      "🔵 Cọc KP chia đều (5-10km)": layerKPCalc
+    };
+    L.control.layers(baseMaps, overlayMaps, { collapsed: true }).addTo(map);
+
+    // v1.7: ỔN ĐỊNH LỚP ẢNH VỆ TINH SENTINEL-2
+    //  (1) Khi bật: giới hạn phóng to tối đa mức 14 = độ phân giải gốc 10 m (không vỡ hạt); tắt -> trả lại mức 18.
+    //  (2) Ô ảnh lỗi: tự tải lại 1 lần sau 2,5 giây.
+    //  (3) >= 5 ô lỗi liên tiếp (máy chủ EOX không phản hồi / mất mạng ở khu vực chưa lưu) -> tự chuyển về Bản đồ nền PV GAS + thông báo.
+    //  (4) Ô ảnh đã xem được service worker lưu đệm trên máy (xem lại nhanh, xem được khi mất mạng).
+    const S2_MAX_ZOOM = 14;
+    const MAP_MAX_ZOOM = 18;
+    const s2Stats = { ok: 0, err: 0, streak: 0 };   // streak = số ô lỗi liên tiếp (đã tải lại 1 lần vẫn lỗi)
+    let s2NoticeShown = false;
+    function showMapToast(text, ms = 5000) {
+      let el = document.getElementById('map-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'map-toast';
+        el.setAttribute('role', 'status');
+        document.getElementById('map-wrap').appendChild(el);
+      }
+      el.textContent = text;
+      el.classList.add('show');
+      clearTimeout(el._hideTimer);
+      el._hideTimer = setTimeout(() => el.classList.remove('show'), ms);
+    }
+    function onSatelliteActivated() {
+      s2Stats.ok = 0; s2Stats.err = 0; s2Stats.streak = 0;
+      map.setMaxZoom(S2_MAX_ZOOM);
+      if (map.getZoom() > S2_MAX_ZOOM) map.setZoom(S2_MAX_ZOOM);
+      if (!s2NoticeShown) {
+        s2NoticeShown = true;
+        showMapToast('🛰️ Ảnh vệ tinh Sentinel-2 (2016, độ phân giải 10 m) chỉ có ven bờ, phóng to tối đa mức 14.');
+      }
+    }
+    function switchToPvgasBase(reason) {
+      if (!map.hasLayer(satelliteBase)) return;
+      map.removeLayer(satelliteBase);
+      offlineBaseOnly.addTo(map);
+      map.fire('baselayerchange', { layer: offlineBaseOnly, name: 'pvgas' });
+      showMapToast(reason, 7000);
+    }
+    map.on('baselayerchange', (e) => {
+      if (e.layer === satelliteBase) onSatelliteActivated();
+      else map.setMaxZoom(MAP_MAX_ZOOM);
+    });
+    satelliteBase.eachLayer((tl) => {
+      tl.on('tileload', () => { s2Stats.ok++; s2Stats.streak = 0; });
+      tl.on('tileerror', (ev) => {
+        const tile = ev.tile;
+        if (tile && !tile.dataset.retried && map.hasLayer(satelliteBase)) {
+          tile.dataset.retried = '1';
+          const src = tile.src;
+          setTimeout(() => {
+            if (map.hasLayer(satelliteBase) && tile.isConnected) tile.src = src + (src.includes('?') ? '&' : '?') + 'r=1';
+          }, 2500);
+          return;
+        }
+        s2Stats.err++;
+        s2Stats.streak++;
+        // >= 5 ô lỗi liên tiếp (mỗi ô đã tải lại 1 lần) -> máy chủ không phản hồi hoặc khu vực chưa lưu khi mất mạng
+        if (s2Stats.streak >= 5) {
+          switchToPvgasBase(navigator.onLine
+            ? '⚠️ Máy chủ ảnh vệ tinh không phản hồi – đã chuyển về Bản đồ nền PV GAS. Thử lại sau.'
+            : '📴 Không có mạng – ảnh vệ tinh chưa lưu trên máy cho khu vực này. Đã chuyển về Bản đồ nền PV GAS.');
+        }
+      });
+    });
+    // v1.2: bật/tắt dòng độ sâu ngay khi đổi bản đồ nền
+    // v1.2: thanh cảnh báo cố định đổi chiều cao (1–3 dòng) -> bản đồ tính lại kích thước
+    window.addEventListener('pvgas-banner-resize', () => { map.invalidateSize(); if (typeof positionInstallCallout === 'function') positionInstallCallout(); });
+
+    // Icon Google Maps kèm nhãn "Google Maps" đặt ngay phía dưới Icon Layers (góc trên bên phải)
+    const GOOGLE_MAPS_URL = "https://www.google.com/maps/d/edit?mid=1qC55WXTnw55684LgirrN5vBfy888YDE&usp=sharing";
+    const GoogleMapsControl = L.Control.extend({
+      options: { position: 'topright' },
+      onAdd: function() {
+        const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-gmaps');
+        const link = L.DomUtil.create('a', '', container);
+        link.href = GOOGLE_MAPS_URL;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.title = 'Mở bản đồ trên Google Maps';
+        link.setAttribute('aria-label', 'Mở bản đồ trên Google Maps');
+        link.innerHTML = `<svg width="22" height="22" viewBox="0 0 92.3 132.3" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="#1A73E8" d="M60.2 2.2C55.8.8 51 0 46.1 0 32 0 19.3 6.4 10.8 16.5l21.8 18.3L60.2 2.2z"/><path fill="#EA4335" d="M10.8 16.5C4.1 24.5 0 34.9 0 46.1c0 8.7 1.7 15.7 4.6 22l28-33.3-21.8-18.3z"/><path fill="#4285F4" d="M46.2 28.5c9.8 0 17.7 7.9 17.7 17.7 0 4.3-1.6 8.3-4.2 11.4 0 0 13.9-16.6 27.5-32.7-5.6-10.8-15.3-19-27-22.7L32.6 34.8c3.3-3.8 8.1-6.3 13.6-6.3z"/><path fill="#FBBC04" d="M46.2 63.8c-9.8 0-17.7-7.9-17.7-17.7 0-4.3 1.5-8.3 4.1-11.3l-28 33.3c4.8 10.6 12.8 19.2 21 29.9l34.1-40.5c-3.3 3.9-8.1 6.3-13.5 6.3z"/><path fill="#34A853" d="M59.1 109.2c15.4-24.1 33.3-35 33.3-63 0-7.7-1.9-14.9-5.2-21.3L25.6 98c2.6 3.4 5.3 7.3 7.9 11.3 9.4 14.5 6.8 23.1 12.8 23.1s3.4-8.7 12.8-23.2z"/></svg><span class="gmaps-label">Google Maps</span>`;
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.disableScrollPropagation(container);
+        return container;
+      }
+    });
+    new GoogleMapsControl().addTo(map);
+
+    let pipelineLines = [];
+    let pipelineRegistry = {};
+    let selectedRouteId = null;
+    let routesMeta = [];
+    let boatMarker = null;
+    let boatHeading = null;                // v1.9.3: hướng đi của tàu (độ, 0 = Bắc), null = chưa xác định
+    let headingAnchor = null;              // v1.9.3: điểm mốc để tính hướng khi GPS không trả về heading
+    let watchId = null;
+    let lastRealGpsPos = null;
+    let centerOnNextGps = false;
+    let firstFixCentered = false;          // v6.4: tự đưa bản đồ về vị trí tàu ở lần định vị đầu tiên
+    let lastFixTs = 0;                     // v6.4: thời điểm nhận vị trí GPS gần nhất
+    let lastFixAccuracy = null;
+    let gpsStale = false;
+    let lastZone = null;                   // 'danger' | 'warning' | 'safe'
+    // v1.5: PHÁT HIỆN MẤT GPS 2 BƯỚC. Khi tàu đứng yên, trình duyệt có thể không gửi vị trí mới (tọa độ không đổi)
+    // -> không được coi "im lặng" là mất tín hiệu. Im lặng >= 30 giây: chủ động hỏi lại GPS (getCurrentPosition).
+    // Chỉ cảnh báo MẤT TÍN HIỆU khi lần hỏi lại THẤT BẠI (lỗi / quá thời gian) và đã im lặng >= 60 giây.
+    const GPS_PROBE_AFTER_MS = 30000;      // im lặng 30 giây -> hỏi lại GPS
+    const GPS_STALE_MS = 60000;            // chỉ cảnh báo khi im lặng >= 60 giây VÀ hỏi lại thất bại
+    const GPS_PROBE_TIMEOUT_MS = 20000;    // thời gian chờ tối đa cho 1 lần hỏi lại
+    const GPS_PROBE_GAP_MS = 15000;        // khoảng nghỉ tối thiểu giữa 2 lần hỏi lại
+    const GPS_RESUME_GRACE_MS = 25000;     // sau khi mở lại màn hình / ứng dụng: chờ hỏi lại xong rồi mới đánh giá
+    const GPS_PROBE_MAX_AGE_MS = 120000;   // vị trí trả về cũ hơn 2 phút -> không tính là vị trí mới
+    let gpsProbeInFlight = false;
+    let gpsProbeStartedAt = 0;
+    let gpsLastProbeEndTs = 0;
+    let gpsProbeFailedSinceFix = false;    // đã có lần hỏi lại thất bại kể từ vị trí tốt gần nhất
+    let gpsResumeGraceUntil = 0;
+    let prevGpsFix = null;
+    let lastBannerHtml = '';
+    let currentNearestRoute = null;
+    let currentDistMeters = null;
+
+    // Danh bạ đường dây nóng theo từng tuyến ống
+    function getHotlineForRoute(routeId, routeName = '') {
+      const n = (routeName || '').toLowerCase();
+      if (Number(routeId) === 9 || n.includes('pm3') || n.includes('cà mau')) {
+        return {
+          phone: '02903650076',
+          display: '02903 650 076',
+          unit: 'Tuyến ống khí PM3 – Cà Mau'
+        };
+      }
+      if (Number(routeId) === 5 || n.includes('nam côn sơn 1')) {
+        return {
+          phone: '02543864222',
+          display: '02543 864 222',
+          unit: 'Tuyến ống khí Nam Côn Sơn 1'
+        };
+      }
+      return {
+        phone: '18009407',
+        display: '1800 9407',
+        unit: 'Chi nhánh Khí Đông Nam Bộ (KĐN)'
+      };
+    }
+
+    function openSosModal() {
+      const container = document.getElementById('sos-content');
+      const inCorridor = (currentDistMeters !== null && currentDistMeters <= 3704 && currentNearestRoute);
+      let html = '';
+
+      if (inCorridor) {
+        const hl = getHotlineForRoute(currentNearestRoute.id, currentNearestRoute.name);
+        const zoneLabel = currentDistMeters <= 500
+          ? `Vùng an toàn 500m (${currentDistMeters} m)`
+          : `Hành lang an toàn 02 Hải lý (${(currentDistMeters / 1852).toFixed(2)} hải lý)`;
+        html += `
+          <div class="sos-suggest">
+            <div class="sos-suggest-title">⚠️ Gợi ý gọi ngay — Đang trong ${zoneLabel} tuyến ${currentNearestRoute.name}</div>
+            <a href="tel:${hl.phone}" class="sos-call-primary">📞 GỌI ${hl.display} (${hl.unit})</a>
+          </div>
+        `;
+      } else if (currentNearestRoute) {
+        const hl = getHotlineForRoute(currentNearestRoute.id, currentNearestRoute.name);
+        html += `
+          <div class="sos-suggest" style="background:#172554;border-color:#3b82f6;">
+            <div class="sos-suggest-title" style="color:#93c5fd;">📍 Tuyến ống gần vị trí hiện tại nhất: ${currentNearestRoute.name}</div>
+            <a href="tel:${hl.phone}" class="sos-call-primary" style="background:#2563eb;">📞 GỌI ${hl.display} (${hl.unit})</a>
+          </div>
+        `;
+      }
+
+      html += `
+        <div class="sos-section-label">Danh bạ đường dây nóng trực ban 24/7</div>
+        <a href="tel:18009407" class="sos-item">
+          <div class="sos-item-name">🛢️ Các tuyến ống Chi nhánh Khí Đông Nam Bộ<br><span style="font-size:11px;color:#94a3b8;">(Bạch Hổ – Kỳ Vân, TGT–BH, STV–RĐ, RĐ–BH, NCS2, Thiên Ưng – Sao Vàng)</span></div>
+          <div class="sos-item-num">1800 9407</div>
+        </a>
+        <a href="tel:02543864222" class="sos-item">
+          <div class="sos-item-name">🛢️ Tuyến ống dẫn khí Nam Côn Sơn 1</div>
+          <div class="sos-item-num">02543 864 222</div>
+        </a>
+        <a href="tel:02903650076" class="sos-item">
+          <div class="sos-item-name">🛢️ Tuyến ống dẫn khí PM3 – Cà Mau</div>
+          <div class="sos-item-num">02903 650 076</div>
+        </a>
+      `;
+
+      container.innerHTML = html;
+      document.getElementById('sos-modal').classList.add('open');
+    }
+
+    function buildPipelinePopupHtml(routeProps) {
+      const title = routeProps.full_name || routeProps.route_name || 'Tuyến ống dẫn khí biển';
+      return `
+        <div style="line-height:1.45;">
+          <div style="font-weight:700;font-size:14px;color:#0f172a;margin-bottom:6px;border-bottom:1px solid #cbd5e1;padding-bottom:4px;">
+            🛢️ ${title}
+          </div>
+          <div style="font-weight:700;color:#dc2626;font-size:13px;margin-bottom:5px;">
+            ⛔ Các phương tiện, tàu thuyền không được thả neo
+          </div>
+          <div class="legal-box">
+            <div class="legal-head">⚖️ <b>Phạt tiền từ 100.000.000 đồng đến 200.000.000 đồng</b> đối với một trong các hành vi vi phạm sau đây:</div>
+            <div class="legal-item"><b>c)</b> Thả neo trái phép các phương tiện tàu, thuyền trong phạm vi <b>02 hải lý</b> tính từ rìa ngoài cùng của công trình dầu khí biển;</div>
+            <div class="legal-item"><b>d)</b> Xâm nhập trái phép hoặc tiến hành các hoạt động dưới bất kỳ hình thức nào trong vùng an toàn dầu khí của các công trình dầu khí trên biển khi chưa được Thủ tướng Chính phủ cho phép.</div>
+            <div class="legal-src">Căn cứ: điểm c, điểm d khoản 2 Điều 9 và Điều 5 Nghị định số 99/2020/NĐ-CP ngày 26/08/2020 của Chính phủ quy định xử phạt vi phạm hành chính trong lĩnh vực dầu khí, kinh doanh xăng dầu và khí</div>
+          </div>
+        </div>
+      `;
+    }
+
+    let activePipelinePopup = null;
+    function clearPipelineSelection() {
+      if (selectedRouteId && pipelineRegistry[selectedRouteId]) {
+        const prev = pipelineRegistry[selectedRouteId];
+        prev.haloLine.setStyle({ opacity: 0 });
+        prev.mainLine.setStyle({ weight: 3.8 });
+      }
+      selectedRouteId = null;
+    }
+
+    function selectAndShowPipeline(routeId, latlng) {
+      clearPipelineSelection();
+
+      const item = pipelineRegistry[routeId];
+      if (!item) return;
+
+      selectedRouteId = routeId;
+      item.haloLine.setStyle({ opacity: 0.9 });
+      item.mainLine.setStyle({ weight: 5.5 });
+      item.haloLine.bringToFront();
+      item.mainLine.bringToFront();
+      item.hitLine.bringToFront();
+
+      const popupLatLng = latlng || item.midLatLng;
+      // v1.3: độ rộng popup theo màn hình; chừa chỗ cho cụm nút zoom bên trái
+      const popupW = Math.max(200, Math.min(300, window.innerWidth - 110));
+      activePipelinePopup = L.popup({ maxWidth: popupW, minWidth: Math.min(230, popupW), autoPanPaddingTopLeft: [54, 8], autoPanPaddingBottomRight: [8, 8] })
+        .setLatLng(popupLatLng)
+        .setContent(buildPipelinePopupHtml(item.props))
+        .openOn(map);
+    }
+
+    map.on('popupopen', () => document.getElementById('map').classList.add('popup-open'));
+    map.on('popupclose', () => document.getElementById('map').classList.remove('popup-open'));
+    map.on('popupclose', (e) => {
+      if (e.popup === activePipelinePopup) {
+        activePipelinePopup = null;
+        clearPipelineSelection();
+      }
+    });
+
+    // Bộ tính toán trắc địa (khoảng cách, phương vị) – không phụ thuộc thư viện ngoài
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371.0088;
+      const toRad = d => d * Math.PI / 180;
+      const p1 = toRad(lat1), p2 = toRad(lat2);
+      const dp = toRad(lat2 - lat1), dl = toRad(lon2 - lon1);
+      const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // Tính trung điểm chính xác tại 50% chiều dài tuyến ống (tránh lệch về đầu bờ do mật độ điểm uốn)
+    function computePolylineMidpoint(latlngs) {
+      if (!latlngs || !latlngs.length) return [9.65, 107.65];
+      if (latlngs.length === 1) return latlngs[0];
+      let totalKm = 0;
+      const segs = [];
+      for (let i = 0; i < latlngs.length - 1; i++) {
+        const d = haversineKm(latlngs[i][0], latlngs[i][1], latlngs[i + 1][0], latlngs[i + 1][1]);
+        segs.push(d);
+        totalKm += d;
+      }
+      if (totalKm <= 0) return latlngs[0];
+      const half = totalKm / 2;
+      let acc = 0;
+      for (let i = 0; i < segs.length; i++) {
+        if (acc + segs[i] >= half && segs[i] > 0) {
+          const ratio = (half - acc) / segs[i];
+          return [
+            latlngs[i][0] + ratio * (latlngs[i + 1][0] - latlngs[i][0]),
+            latlngs[i][1] + ratio * (latlngs[i + 1][1] - latlngs[i][1])
+          ];
+        }
+        acc += segs[i];
+      }
+      return latlngs[Math.floor(latlngs.length / 2)];
+    }
+
+    function calcPointToPipelineKm(lat, lng, feature) {
+      // v1.9.9: chiếu phẳng cục bộ từng đoạn + haversine (so với Turf: lệch ≤ 1,5 m, nhanh hơn ~4,7 lần)
+      const coords = feature.geometry.coordinates;
+      let minKm = Infinity;
+      for (let i = 0; i < coords.length - 1; i++) {
+        const lon1 = coords[i][0], lat1 = coords[i][1];
+        const lon2 = coords[i + 1][0], lat2 = coords[i + 1][1];
+        const cosLat = Math.cos(((lat1 + lat2) / 2) * Math.PI / 180);
+        const dx = (lon2 - lon1) * cosLat;
+        const dy = lat2 - lat1;
+        let t = 0;
+        if (dx !== 0 || dy !== 0) {
+          t = (((lng - lon1) * cosLat) * dx + (lat - lat1) * dy) / (dx * dx + dy * dy);
+          t = Math.max(0, Math.min(1, t));
+        }
+        const d = haversineKm(lat, lng, lat1 + t * (lat2 - lat1), lon1 + t * (lon2 - lon1));
+        if (d < minKm) minKm = d;
+      }
+      return minKm;
+    }
+
+    function calcSegmentMetersAndBearing(lat1, lon1, lat2, lon2) {
+      const meters = haversineKm(lat1, lon1, lat2, lon2) * 1000;
+      const toRad = d => d * Math.PI / 180;
+      const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+      const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+      let brng = Math.atan2(y, x) * 180 / Math.PI;
+      if (brng < 0) brng += 360;
+      return { meters, bearing: brng };
+    }
+
+    function findNearestPipelineFeature(lat, lng) {
+      if (!pipelineLines.length) return null;
+      let minDistKm = Infinity;
+      let nearestFeature = null;
+      pipelineLines.forEach(f => {
+        const d = calcPointToPipelineKm(lat, lng, f);
+        if (d < minDistKm) {
+          minDistKm = d;
+          nearestFeature = f;
+        }
+      });
+      return nearestFeature;
+    }
+
+    // v1.9.4: Vùng đệm trong pipelines-data.js đã bỏ phần trong đất liền (cong-cu/cat_phan_dat_lien.py): khu tiếp bờ
+    //  Long Hải cắt sát đường bờ (đường bờ Sentinel-2 lùi vào 100 m theo đối chiếu của người dùng), Cà Mau lùi 300 m;
+    //  nơi khác lùi 1.000 m so với GSHHG.
+    //  Đường tim tuyến ống không cắt (kết thúc tại điểm tiếp bờ chính thức). sea_coordinates (nếu có) vẫn được hỗ trợ.
+    function seaLatLngsOf(feature) {
+      const sc = feature.properties && feature.properties.sea_coordinates;
+      if (Array.isArray(sc) && sc.length) return sc.map(seg => seg.map(c => [c[1], c[0]]));
+      return [feature.geometry.coordinates.map(c => [c[1], c[0]])];   // dữ liệu chưa cắt -> vẽ đường đầy đủ
+    }
+
+    // 3. Tải dữ liệu 09 tuyến ống (5 Layer) - hỗ trợ chạy trực tiếp cả file:// lẫn https://
+    function loadPipelineData(data) {
+        routesMeta = data.meta ? data.meta.routes : [];
+        buildRoutesMenu(routesMeta);
+
+        data.features.forEach(f => {
+          const p = f.properties;
+          if (p.layer === 'buffer_2nm') {
+            L.geoJSON(f, {
+              style: { color: '#eab308', weight: 1.4, dashArray: '5,5', fillColor: '#eab308', fillOpacity: 0.12 }
+            }).on('click', (e) => {
+              L.DomEvent.stopPropagation(e);
+              updateCursorCoordsDisplay(e.latlng);
+              if (measureModeActive) { addMeasurePoint(e.latlng); return; }
+              const nearest = findNearestPipelineFeature(e.latlng.lat, e.latlng.lng);
+              if (nearest) selectAndShowPipeline(nearest.properties.route_id, e.latlng);
+            }).addTo(layerBuf2NM);
+          } else if (p.layer === 'buffer_500m') {
+            L.geoJSON(f, {
+              style: { color: '#ef4444', weight: 2.0, fillColor: '#ef4444', fillOpacity: 0.28 }
+            }).on('click', (e) => {
+              L.DomEvent.stopPropagation(e);
+              updateCursorCoordsDisplay(e.latlng);
+              if (measureModeActive) { addMeasurePoint(e.latlng); return; }
+              const nearest = findNearestPipelineFeature(e.latlng.lat, e.latlng.lng);
+              if (nearest) selectAndShowPipeline(nearest.properties.route_id, e.latlng);
+            }).addTo(layerBuf500);
+          } else if (p.layer === 'pipeline') {
+            pipelineLines.push(f);                       // cảnh báo vùng: dùng đường tim đầy đủ
+            const latlngs = f.geometry.coordinates.map(c => [c[1], c[0]]);
+            const midLatLng = computePolylineMidpoint(latlngs);
+            const seaLatLngs = seaLatLngsOf(f);          // hiển thị: chỉ các đoạn trên biển (cắt sẵn trong dữ liệu)
+
+            // Viền phát sáng khi được nhấp chọn
+            const haloLine = L.polyline(seaLatLngs, {
+              color: '#ffffff', weight: 10, opacity: 0, interactive: false
+            }).addTo(layerPipelines);
+
+            // Đường tim tuyến chính
+            const mainLine = L.polyline(seaLatLngs, {
+              color: p.color || '#ffffff', weight: 3.8, opacity: 1
+            }).addTo(layerPipelines);
+
+            // Vùng đệm chạm rộng (22px) giúp dễ nhấp trúng tuyến ống trên điện thoại
+            const hitLine = L.polyline(seaLatLngs, {
+              color: '#000000', weight: 22, opacity: 0
+            }).addTo(layerPipelines);
+
+            const onPipelineClick = (e) => {
+              L.DomEvent.stopPropagation(e);
+              updateCursorCoordsDisplay(e.latlng);
+              if (measureModeActive) { addMeasurePoint(e.latlng); return; }
+              selectAndShowPipeline(p.route_id, e.latlng);
+            };
+            mainLine.on('click', onPipelineClick);
+            hitLine.on('click', onPipelineClick);
+
+            pipelineRegistry[p.route_id] = {
+              feature: f,
+              props: p,
+              haloLine,
+              mainLine,
+              hitLine,
+              midLatLng
+            };
+          } else if (p.layer === 'station_point') {
+            const [lng, lat] = f.geometry.coordinates;
+            const detailHtml = p.description
+              ? p.description
+              : `<b>${p.name}</b><br>Tuyến: ${p.route_name}<br>${toDMS(lat, true)} ${toDMS(lng, false)}`;
+            const cm = L.circleMarker([lat, lng], {
+              radius: 5, color: '#fff', weight: 1.5, fillColor: p.color || '#38bdf8', fillOpacity: 1
+            }).addTo(layerStations);
+            cm.on('click', (e) => {
+              L.DomEvent.stopPropagation(e);
+              updateCursorCoordsDisplay(e.latlng);
+              if (measureModeActive) { addMeasurePoint(e.latlng); return; }
+              L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(detailHtml).openOn(map);
+            });
+          } else if (p.layer === 'kp_official') {
+            const [lng, lat] = f.geometry.coordinates;
+            const kpHtml = `<b>${p.name}</b><br>Tuyến: ${p.route_name}`;
+            const cm = L.circleMarker([lat, lng], {
+              radius: 4.5, color: '#000', weight: 1, fillColor: '#facc15', fillOpacity: 1
+            }).addTo(layerKPOfficial);
+            cm.on('click', (e) => {
+              L.DomEvent.stopPropagation(e);
+              updateCursorCoordsDisplay(e.latlng);
+              if (measureModeActive) { addMeasurePoint(e.latlng); return; }
+              L.popup({ maxWidth: 260 }).setLatLng(e.latlng).setContent(kpHtml).openOn(map);
+            });
+          } else if (p.layer === 'kp_calc') {
+            const [lng, lat] = f.geometry.coordinates;
+            const kpHtml = `<b>${p.name}</b><br>Tuyến: ${p.route_name}`;
+            const cm = L.circleMarker([lat, lng], {
+              radius: 3.5, color: '#fff', weight: 1, fillColor: '#0284c7', fillOpacity: 0.9
+            }).bindTooltip(p.name, { direction: 'top', className: 'kp-tooltip' }).addTo(layerKPCalc);
+            cm.on('click', (e) => {
+              L.DomEvent.stopPropagation(e);
+              updateCursorCoordsDisplay(e.latlng);
+              if (measureModeActive) { addMeasurePoint(e.latlng); return; }
+              L.popup({ maxWidth: 260 }).setLatLng(e.latlng).setContent(kpHtml).openOn(map);
+            });
+          }
+        });
+
+        layerPipelines.bringToFront();
+        document.getElementById('alert-banner').innerText = '✅ Đã tải xong 09 tuyến ống - Đang chờ GPS...';
+        // Nếu đã đồng ý miễn trừ từ lần trước thì khởi động GPS an toàn (tương thích cả Safari iOS mở từ Zalo lẫn App Màn hình chính)
+        if (disclaimerAccepted) {
+          initGPSOnLoad();
+        }
+    }
+
+    if (window.PIPELINES_DATA) {
+      loadPipelineData(window.PIPELINES_DATA);
+    } else {
+      // v1.9.9: bỏ phương án dự phòng tải pipelines.geojson (tệp không tồn tại) – báo lỗi rõ ràng
+      document.getElementById('alert-banner').innerText = 'Lỗi tải dữ liệu tuyến ống! Hãy mở lại ứng dụng khi có mạng.';
+    }
+
+    // Dựng menu chọn 9 tuyến
+    function buildRoutesMenu(routes) {
+      const list = document.getElementById('routes-list');
+      list.innerHTML = '';
+
+      const allBtn = document.createElement('div');
+      allBtn.className = 'route-item';
+      allBtn.innerHTML = `<div class="route-swatch" style="background:#38bdf8"></div><div class="route-title">🗺️ Xem toàn bộ 09 tuyến ống biển</div>`;
+      allBtn.onclick = () => {
+        clearPipelineSelection();
+        map.closePopup();
+        map.fitBounds([[6.9, 104.1], [10.45, 108.95]]);
+        document.getElementById('routes-modal').classList.remove('open');
+      };
+      list.appendChild(allBtn);
+
+      routes.forEach(r => {
+        const item = document.createElement('div');
+        item.className = 'route-item';
+        item.innerHTML = `<div class="route-swatch" style="background:${r.color}"></div><div class="route-title">${r.full_name}</div>`;
+        item.onclick = () => {
+          if (r.bounds) map.fitBounds(r.bounds, { padding: [30, 30] });
+          document.getElementById('routes-modal').classList.remove('open');
+          selectAndShowPipeline(r.id);
+        };
+        list.appendChild(item);
+      });
+    }
+
+    // 4. Đổi tọa độ sang Độ - Phút - Giây (DMS) - chống lỗi làm tròn 60.0"
+    function toDMS(deg, isLat) {
+      const dir = deg >= 0 ? (isLat ? 'N' : 'E') : (isLat ? 'S' : 'W');
+      const totalTenths = Math.round(Math.abs(deg) * 36000);
+      const d = Math.floor(totalTenths / 36000);
+      const rem = totalTenths % 36000;
+      const m = Math.floor(rem / 600);
+      const s = ((rem % 600) / 10).toFixed(1);
+      return `${d}°${m}'${s}"${dir}`;
+    }
+
+    // 5. Tự tính tốc độ SOG từ 2 tọa độ GPS liên tiếp nếu cảm biến thiết bị trả về speed = null
+    function resolveEffectiveSpeedMs(lat, lng, rawSpeed, timestampMs, accuracyM) {
+      if (typeof rawSpeed === 'number' && isFinite(rawSpeed) && rawSpeed >= 0) {
+        return rawSpeed;
+      }
+      if (prevGpsFix && typeof timestampMs === 'number' && isFinite(timestampMs)) {
+        const dtSec = (timestampMs - prevGpsFix.ts) / 1000;
+        if (dtSec >= 2 && dtSec <= 60) {
+          const distM = haversineKm(prevGpsFix.lat, prevGpsFix.lng, lat, lng) * 1000;
+          const acc = (typeof accuracyM === 'number' && isFinite(accuracyM) && accuracyM > 0) ? accuracyM : 10;
+          const noiseFloorM = Math.min(25, Math.max(6, acc * 0.5));
+          if (distM < noiseFloorM) return 0;
+          return Math.min(distM / dtSec, 25);
+        }
+      }
+      return 0;
+    }
+
+    // v1.9.3: BIỂU TƯỢNG TÀU – hình tàu nhìn từ trên xuống, mũi tàu chỉ hướng đi (Bắc khi chưa rõ hướng)
+    const BOAT_HULL_D = 'M16 2.5C20.6 7.6 22.6 12.6 22.6 19.5V27.2C22.6 28.6 21.7 29.5 20.3 29.5H11.7C10.3 29.5 9.4 28.6 9.4 27.2V19.5C9.4 12.6 11.4 7.6 16 2.5Z';
+    const BOAT_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true">'
+      + '<line class="boat-course-halo" x1="16" y1="1" x2="16" y2="-13"/><line class="boat-course" x1="16" y1="1" x2="16" y2="-13"/>'
+      + '<path class="boat-halo" d="' + BOAT_HULL_D + '"/><path class="boat-hull" d="' + BOAT_HULL_D + '"/>'
+      + '<rect class="boat-cabin" x="12.4" y="16.5" width="7.2" height="8" rx="1.5"/>'
+      + '<line class="boat-bow" x1="16" y1="6.5" x2="16" y2="13"/></svg>';
+    function makeBoatIcon() {
+      return L.divIcon({ className: 'boat-icon' + (boatHeading === null ? ' no-heading' : ''), iconSize: [40, 40], iconAnchor: [20, 20],
+        html: `<div class="boat-wrap"><div class="boat-pulse"></div><div class="boat-pulse p2"></div>`
+          + `<div class="boat-rot" style="transform:rotate(${boatHeading || 0}deg)">${BOAT_SVG}</div></div>` });
+    }
+    function setBoatVisual(stale) {
+      if (!boatMarker) return;
+      const el = boatMarker.getElement();
+      if (!el) return;
+      el.classList.toggle('boat-stale', !!stale);
+      el.classList.toggle('no-heading', boatHeading === null);   // chưa rõ hướng: ẩn vạch hướng đi
+      const rot = el.querySelector('.boat-rot');
+      if (rot) rot.style.transform = `rotate(${boatHeading || 0}deg)`;
+    }
+    // v1.9.6: gán mức cảnh báo cho biểu tượng tàu (đổi màu, nhịp vòng sóng)
+    let boatAlertZone = 'safe';
+    function setBoatAlert(zone) {
+      boatAlertZone = zone || 'safe';
+      const el = boatMarker && boatMarker.getElement();
+      if (!el) return;
+      el.classList.toggle('alert-danger', boatAlertZone === 'danger');
+      el.classList.toggle('alert-warning', boatAlertZone === 'warning');
+    }
+    function bearingDeg(lat1, lng1, lat2, lng2) {
+      const toR = Math.PI / 180, p1 = lat1 * toR, p2 = lat2 * toR, dl = (lng2 - lng1) * toR;
+      const y = Math.sin(dl) * Math.cos(p2);
+      const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+      return (Math.atan2(y, x) / toR + 360) % 360;
+    }
+    // Ưu tiên hướng do GPS trả về khi tàu đang chạy (≥ ~1 hải lý/h); nếu không có thì tính từ điểm mốc khi tàu đã
+    // dịch chuyển đủ xa (≥ 20 m và ≥ sai số GPS) để tránh mũi tàu xoay lung tung khi đứng yên. Đứng yên: giữ hướng cũ.
+    function updateBoatHeading(lat, lng, gpsHeading, speedMs, accuracyM) {
+      if (typeof gpsHeading === 'number' && isFinite(gpsHeading) && speedMs >= 0.5) {
+        boatHeading = ((gpsHeading % 360) + 360) % 360; headingAnchor = { lat, lng }; return;
+      }
+      if (!headingAnchor) { headingAnchor = { lat, lng }; return; }
+      const acc = (typeof accuracyM === 'number' && isFinite(accuracyM) && accuracyM > 0) ? accuracyM : 10;
+      const movedM = haversineKm(headingAnchor.lat, headingAnchor.lng, lat, lng) * 1000;
+      if (movedM >= Math.max(20, Math.min(acc, 60))) {
+        boatHeading = bearingDeg(headingAnchor.lat, headingAnchor.lng, lat, lng);
+        headingAnchor = { lat, lng };
+      }
+    }
+
+    // 6. Cập nhật vị trí tàu, đo khoảng cách tới tuyến gần nhất & hiển thị cảnh báo trực quan (không phát âm thanh)
+    function updatePosition(lat, lng, speedMs = 0, panMap = true) {
+      const safeSpeed = (typeof speedMs === 'number' && isFinite(speedMs) && speedMs > 0) ? speedMs : 0;
+      const knots = (safeSpeed * 1.94384).toFixed(1);
+      document.getElementById('val-coords').innerText = `${toDMS(lat, true)} ${toDMS(lng, false)}`;
+      document.getElementById('val-speed').innerText = `${knots} hải lý/h`;
+
+      gpsStale = false;
+      const lblCoords = document.getElementById('lbl-coords');
+      if (lblCoords) {
+        lblCoords.innerText = (typeof lastFixAccuracy === 'number' && isFinite(lastFixAccuracy))
+          ? `🚢 Tàu của bạn · ±${Math.round(lastFixAccuracy)} m` : '🚢 Tàu của bạn (WGS84)';
+      }
+      document.getElementById('val-coords').classList.remove('stale');
+
+      if (!boatMarker) {
+        if (!map.getPane('boatPane')) {            // v1.9.5: lớp riêng cho tàu, nằm trên các điểm mốc, dưới popup
+          const bp = map.createPane('boatPane'); bp.style.zIndex = 650; bp.style.pointerEvents = 'none';
+        }
+        boatMarker = L.marker([lat, lng], {
+          icon: makeBoatIcon(), interactive: false, keyboard: false, pane: 'boatPane'
+        }).addTo(map);
+      } else {
+        boatMarker.setLatLng([lat, lng]);
+      }
+      setBoatVisual(false);
+      if (panMap) map.panTo([lat, lng]);
+
+      if (!pipelineLines.length) return;
+
+      let minDistKm = Infinity;
+      let nearestName = '';
+      let nearestId = null;
+
+      pipelineLines.forEach(f => {
+        const d = calcPointToPipelineKm(lat, lng, f);
+        if (d < minDistKm) {
+          minDistKm = d;
+          nearestName = f.properties.route_name;
+          nearestId = f.properties.route_id;
+        }
+      });
+
+      const distMeters = Math.round(minDistKm * 1000);
+      const distNM = (minDistKm / 1.852).toFixed(2);
+      currentNearestRoute = { id: nearestId, name: nearestName };
+      currentDistMeters = distMeters;
+
+      document.getElementById('lbl-nearest').innerText = `Gần nhất: ${nearestName}`;
+      document.getElementById('val-dist').innerText = distMeters < 1000
+        ? `${distMeters} m`
+        : `${distNM} hải lý (${distMeters.toLocaleString('vi-VN')} m)`;
+
+      const banner = document.getElementById('alert-banner');
+      const metaTheme = document.getElementById('meta-theme-color');
+      const sosBtn = document.getElementById('btn-sos');
+      const sosTxtEl = document.getElementById('btn-sos-txt');
+      const hl = getHotlineForRoute(nearestId, nearestName);
+      const zone = distMeters <= 500 ? 'danger' : (distMeters <= 3704 ? 'warning' : 'safe');
+      const accNote = (typeof lastFixAccuracy === 'number' && lastFixAccuracy > 150)
+        ? ` | Sai số GPS ±${Math.round(lastFixAccuracy)} m` : '';
+      if (zone !== 'safe') {
+        // Đang trong vùng an toàn/hành lang: đóng thẻ gợi ý cài đặt để không che nút SOS
+        const callout = document.getElementById('install-callout');
+        if (callout && callout.classList.contains('open')) closeInstallCallout(false);
+        // Mới chuyển vào vùng nguy hiểm hơn mà tàu nằm ngoài khung nhìn -> đưa tàu vào giữa màn hình
+        const escalated = (lastZone === null || lastZone === 'safe' || (lastZone === 'warning' && zone === 'danger'));
+        if (escalated && !measureModeActive && !map.getBounds().pad(-0.08).contains([lat, lng])) {
+          map.setView([lat, lng], Math.max(map.getZoom(), 12));
+        }
+      }
+      lastZone = zone;
+      setBoatAlert(zone);
+
+      if (distMeters <= 500) {
+        banner.className = 'danger';
+        if (metaTheme) metaTheme.setAttribute('content', '#dc2626');
+        const nextHtml = `⚠️ NGUY HIỂM: VÙNG AN TOÀN 500m <br>— ${nearestName} (${distMeters}m) | SOS: ${hl.phone}${accNote}`;
+        if (nextHtml !== lastBannerHtml) {
+          lastBannerHtml = nextHtml;
+          banner.innerHTML = nextHtml;
+        }
+        if (sosTxtEl) sosTxtEl.innerText = hl.phone;
+        sosBtn.classList.add('in-corridor');
+      } else if (distMeters <= 3704) {
+        banner.className = 'warning';
+        if (metaTheme) metaTheme.setAttribute('content', '#eab308');
+        const nextHtml = `⚡ HÀNH LANG AN TOÀN 02 HẢI LÝ <br>— ${nearestName} (${distNM} NM) | SOS: ${hl.phone}${accNote}`;
+        if (nextHtml !== lastBannerHtml) {
+          lastBannerHtml = nextHtml;
+          banner.innerHTML = nextHtml;
+        }
+        if (sosTxtEl) sosTxtEl.innerText = hl.phone;
+        sosBtn.classList.add('in-corridor');
+      } else {
+        banner.className = '';
+        if (metaTheme) metaTheme.setAttribute('content', '#14532d');
+        const safeText = `✅ AN TOÀN - Cách ${nearestName} ${distNM} hải lý${accNote}`;
+        if (safeText !== lastBannerHtml) {
+          lastBannerHtml = safeText;
+          banner.innerText = safeText;
+        }
+        if (sosTxtEl) sosTxtEl.innerText = 'SOS';
+        sosBtn.classList.remove('in-corridor');
+      }
+    }
+
+    // 7. Theo dõi GPS thực tế (tối ưu giữ User Gesture cho Safari iOS, tự khôi phục khi quay lại tab & hướng dẫn mở khóa nhanh)
+    let gpsBannerActionMode = 'none'; // 'none' | 'request' | 'help'
+    let cachedGeoPermState = 'unknown'; // 'unknown' | 'granted' | 'prompt' | 'denied'
+    let geoPermStatusObj = null;
+    let awaitingVisibleForGps = false;
+    let gpsRequestInFlight = false;
+    let gpsRequestStartedAt = 0;
+    const GPS_INFLIGHT_MAX_MS = 15000; // v1.0: quá 15 giây không có phản hồi -> cho phép bấm định vị lại
+
+    function openGpsHelpModal() {
+      const env = detectClientEnv();
+      const container = document.getElementById('gps-help-steps');
+      if (!container) return;
+
+      if (env.isIOS) {
+        container.innerHTML = `
+          <div class="gps-help-step"><b>Cách 1 (Ngay trong Safari):</b> Chạm biểu tượng cài đặt bên trái thanh địa chỉ <b>khidongnambo.github.io</b> → <b>Cài đặt trang web</b> → <b>Vị trí</b> → chọn <b>Cho phép</b> hoặc <b>Hỏi</b> → tải lại trang.</div>
+          <div class="gps-help-step"><b>Cách 2 (Cài đặt iPhone):</b> Mở <b>Cài đặt</b> → <b>Quyền riêng tư &amp; Bảo mật</b> → <b>Dịch vụ định vị</b> (Bật) → <b>Trang web Safari</b> → chọn <b>Khi dùng ứng dụng</b> &amp; bật <b>Vị trí chính xác</b>.</div>
+          <div class="gps-help-step">💡 <b>Mẹo nhanh:</b> Mở ứng dụng trực tiếp từ biểu tượng <b>Tuyến Ống Khí Biển</b> ngoài Màn hình chính (thay vì mở link qua Zalo) để GPS ổn định nhất.</div>
+        `;
+      } else if (env.isAndroid) {
+        container.innerHTML = `
+          <div class="gps-help-step"><b>Bước 1:</b> Chạm biểu tượng <b>khóa / cài đặt</b> bên trái thanh địa chỉ Chrome → <b>Quyền (Permissions)</b> → <b>Vị trí (Location)</b> → chọn <b>Cho phép</b>.</div>
+          <div class="gps-help-step"><b>Bước 2:</b> Kéo thanh thông báo Android xuống và đảm bảo công tắc <b>Vị trí (GPS)</b> của điện thoại đang bật, sau đó bấm nút <b>Thử định vị lại</b> bên dưới.</div>
+        `;
+      } else {
+        container.innerHTML = `
+          <div class="gps-help-step">Chạm biểu tượng <b>khóa / cài đặt</b> ở đầu thanh địa chỉ trình duyệt → mục <b>Vị trí (Location)</b> → đổi sang <b>Cho phép (Allow)</b> rồi bấm <b>Thử định vị lại</b>.</div>
+        `;
+      }
+      document.getElementById('gps-help-modal').classList.add('open');
+    }
+
+    function showGpsPromptBanner() {
+      const banner = document.getElementById('alert-banner');
+      if (!banner) return;
+      lastBannerHtml = '';
+      gpsBannerActionMode = 'request';
+      document.getElementById('btn-gps').classList.remove('active');
+      banner.className = 'gps-action';
+      banner.innerHTML = `📍 Chạm vào đây hoặc nút GPS để bật định vị vị trí tàu <span class="banner-tap-pill">Bật GPS</span>`;
+    }
+
+    function showGpsDeniedBanner() {
+      const banner = document.getElementById('alert-banner');
+      if (!banner) return;
+      lastBannerHtml = '';
+      gpsBannerActionMode = 'help';
+      document.getElementById('btn-gps').classList.remove('active');
+      banner.className = 'gps-denied';
+      banner.innerHTML = `⚠️ Trình duyệt đang chặn quyền GPS <span class="banner-tap-pill">Xem cách bật</span>`;
+    }
+
+    function handleGpsSuccess(pos) {
+      if (!pos || !pos.coords) return;
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (typeof lat !== 'number' || typeof lng !== 'number' || !isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        if (locateLinkEl) locateLinkEl.classList.remove('locating');
+        return;
+      }
+      gpsBannerActionMode = 'none';
+      cachedGeoPermState = 'granted';
+      const ts = (typeof pos.timestamp === 'number' && isFinite(pos.timestamp)) ? pos.timestamp : Date.now();
+      const spd = resolveEffectiveSpeedMs(lat, lng, pos.coords.speed, ts, pos.coords.accuracy);
+      updateBoatHeading(lat, lng, pos.coords.heading, spd, pos.coords.accuracy);
+      prevGpsFix = { lat, lng, ts, accuracy: pos.coords.accuracy };
+      lastRealGpsPos = { lat, lng, speed: spd };
+      lastFixTs = Date.now();
+      gpsProbeFailedSinceFix = false;
+      lastFixAccuracy = (typeof pos.coords.accuracy === 'number' && isFinite(pos.coords.accuracy)) ? pos.coords.accuracy : null;
+      if (gpsBannerActionMode === 'stale') gpsBannerActionMode = 'none';
+      document.getElementById('btn-gps').classList.add('active');
+      if (locateLinkEl) locateLinkEl.classList.remove('locating');
+      if (centerOnNextGps) {
+        centerOnNextGps = false;
+        firstFixCentered = true;
+        map.setView([lat, lng], Math.max(map.getZoom(), 13));
+      } else if (!firstFixCentered) {
+        // v6.4: lần định vị đầu tiên -> luôn đưa vị trí tàu vào giữa màn hình
+        firstFixCentered = true;
+        map.setView([lat, lng], Math.max(map.getZoom(), 11));
+      }
+      updatePosition(lat, lng, spd, false);
+    }
+
+    function handleGpsError(err, fromUserGesture, openHelpOnDenied) {
+      if (locateLinkEl) locateLinkEl.classList.remove('locating');
+      centerOnNextGps = false;
+      const banner = document.getElementById('alert-banner');
+
+      if (err && err.code === 1) {
+        if (watchId !== null) {
+          navigator.geolocation.clearWatch(watchId);
+          watchId = null;
+        }
+        // Trên Safari iOS mở từ Zalo, gọi GPS tự động khi tải trang (không có cú chạm) có thể bị trả về code=1
+        // dù người dùng chưa hề từ chối. Khi đó hiển thị nút chạm bật GPS thay vì báo bị chặn!
+        if (!fromUserGesture && cachedGeoPermState !== 'denied') {
+          showGpsPromptBanner();
+        } else {
+          cachedGeoPermState = 'denied';
+          showGpsDeniedBanner();
+          if (openHelpOnDenied) {
+            openGpsHelpModal();
+          }
+        }
+      } else if (!lastRealGpsPos) {
+        lastBannerHtml = '';
+        gpsBannerActionMode = 'request';
+        banner.className = 'gps-action';
+        banner.innerHTML = `📡 Đang chờ tín hiệu GPS... Chạm để thử định vị lại <span class="banner-tap-pill">Thử lại</span>`;
+      }
+    }
+
+    // v6.4: GIÁM SÁT MẤT TÍN HIỆU GPS – không để cảnh báo cũ (vd: "AN TOÀN") hiển thị như dữ liệu hiện tại
+    function formatAge(ms) {
+      const sec = Math.round(ms / 1000);
+      if (sec < 90) return `${sec} giây`;
+      const min = Math.round(sec / 60);
+      return min < 90 ? `${min} phút` : `${Math.round(min / 60)} giờ`;
+    }
+    // v1.5: hỏi lại GPS một lần (không cần thao tác người dùng – quyền vị trí đã được cấp)
+    function probeGps() {
+      if (!navigator.geolocation || gpsProbeInFlight) return;
+      gpsProbeInFlight = true;
+      gpsProbeStartedAt = Date.now();
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (!gpsProbeInFlight) return;            // đã bị coi là treo và đóng trước đó
+          gpsProbeInFlight = false;
+          gpsLastProbeEndTs = Date.now();
+          const ts = pos && typeof pos.timestamp === 'number' && isFinite(pos.timestamp) ? pos.timestamp : Date.now();
+          if (Date.now() - ts > GPS_PROBE_MAX_AGE_MS) { gpsProbeFailedSinceFix = true; checkGpsStale(); return; }
+          handleGpsSuccess(pos);                    // vị trí mới (kể cả không đổi) -> làm mới mốc thời gian
+        },
+        (err) => {
+          if (!gpsProbeInFlight) return;
+          gpsProbeInFlight = false;
+          gpsLastProbeEndTs = Date.now();
+          if (err && err.code === 1) { handleGpsError(err, false, false); return; }
+          gpsProbeFailedSinceFix = true;            // lỗi vị trí / quá thời gian -> xác nhận mất tín hiệu
+          checkGpsStale();
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: GPS_PROBE_TIMEOUT_MS }
+      );
+    }
+
+    function checkGpsStale() {
+      if (!lastRealGpsPos || !lastFixTs) return;
+      if (document.visibilityState === 'hidden') return;   // đang ẩn: trình duyệt tạm dừng GPS, không đánh giá
+      const now = Date.now();
+      const age = now - lastFixTs;
+      if (age < GPS_PROBE_AFTER_MS) return;
+      // Bước 1: im lặng >= 30 giây -> hỏi lại GPS
+      if (gpsProbeInFlight && now - gpsProbeStartedAt > GPS_PROBE_TIMEOUT_MS + 5000) {
+        gpsProbeInFlight = false;                 // trình duyệt không trả lời -> coi như thất bại
+        gpsLastProbeEndTs = now;
+        gpsProbeFailedSinceFix = true;
+      }
+      if (!gpsProbeInFlight && now - gpsLastProbeEndTs >= GPS_PROBE_GAP_MS) probeGps();
+      // Bước 2: chỉ cảnh báo khi hỏi lại thất bại và đã im lặng >= 60 giây
+      if (now < gpsResumeGraceUntil) return;
+      if (!(gpsProbeFailedSinceFix && age >= GPS_STALE_MS)) return;
+      gpsStale = true;
+      gpsBannerActionMode = 'stale';
+      const banner = document.getElementById('alert-banner');
+      const lastState = lastZone === 'danger' ? 'trong VÙNG AN TOÀN 500m'
+        : (lastZone === 'warning' ? 'trong HÀNH LANG 02 HẢI LÝ' : 'ngoài hành lang');
+      const nearTxt = currentNearestRoute ? ` tuyến ${currentNearestRoute.name}` : '';
+      const html = `📡 MẤT TÍN HIỆU GPS ${formatAge(age)} — Vị trí cuối: ${lastState}${nearTxt}. Không dùng cảnh báo này! <span class="banner-tap-pill">Định vị lại</span>`;
+      if (banner.className !== 'gps-stale' || html !== lastBannerHtml) {
+        banner.className = 'gps-stale';
+        banner.innerHTML = html;
+        lastBannerHtml = html;
+      }
+      const metaTheme = document.getElementById('meta-theme-color');
+      if (metaTheme) metaTheme.setAttribute('content', '#475569');
+      const lblCoords = document.getElementById('lbl-coords');
+      if (lblCoords) lblCoords.innerText = `🚢 Tàu của bạn – CŨ (${formatAge(age)} trước)`;
+      document.getElementById('val-coords').classList.add('stale');
+      document.getElementById('val-speed').innerText = '-- hải lý/h';
+      setBoatVisual(true);
+    }
+    // v1.6: TIẾT KIỆM PIN KHI CHẠY NỀN
+    // Khi ứng dụng bị ẩn (tắt màn hình, chuyển ứng dụng khác, về màn hình chính): DỪNG HẲN luồng GPS
+    // (clearWatch) và bộ đếm kiểm tra tín hiệu. Khi mở lại: tự bật lại GPS, hỏi vị trí ngay, chờ tối đa
+    // 25 giây rồi mới đánh giá mất tín hiệu. Ứng dụng web không thể cảnh báo khi chạy nền nên GPS nền chỉ tốn pin.
+    let gpsPausedInBackground = false;
+    let staleTimerId = null;
+    function startStaleTimer() {
+      if (staleTimerId === null) staleTimerId = setInterval(checkGpsStale, 5000);
+    }
+    function stopStaleTimer() {
+      if (staleTimerId !== null) { clearInterval(staleTimerId); staleTimerId = null; }
+    }
+    function pauseGpsForBackground() {
+      stopStaleTimer();
+      document.body.classList.add('app-hidden');
+      if (watchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        gpsPausedInBackground = true;
+      }
+      gpsProbeInFlight = false;                    // bỏ qua kết quả lần hỏi lại đang chờ (nếu có)
+      if (locateLinkEl) locateLinkEl.classList.remove('locating');
+    }
+    function resumeGpsFromBackground() {
+      document.body.classList.remove('app-hidden');
+      startStaleTimer();
+      if (gpsPausedInBackground) {
+        gpsPausedInBackground = false;
+        if (cachedGeoPermState !== 'denied') startGPSWatch(false);
+      }
+      if (!lastFixTs) return;
+      // GPS vừa tạm dừng, không phải mất tín hiệu -> hỏi lại ngay và chờ kết quả trước khi đánh giá
+      if (Date.now() - lastFixTs >= GPS_PROBE_AFTER_MS) {
+        gpsResumeGraceUntil = Date.now() + GPS_RESUME_GRACE_MS;
+        gpsProbeFailedSinceFix = false;
+        gpsProbeInFlight = false;
+        probeGps();
+      }
+      checkGpsStale();
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') pauseGpsForBackground();
+      else if (document.visibilityState === 'visible') resumeGpsFromBackground();
+    });
+    window.addEventListener('pagehide', pauseGpsForBackground);
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted && document.visibilityState === 'visible') resumeGpsFromBackground();
+    });
+    startStaleTimer();
+
+    function startGPSWatch(fromUserGesture = false) {
+      if (!navigator.geolocation) return;
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      document.getElementById('btn-gps').classList.add('active');
+      watchId = navigator.geolocation.watchPosition(
+        handleGpsSuccess,
+        (err) => handleGpsError(err, fromUserGesture, false),
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
+      );
+    }
+
+    function requestGPS(fromUserGesture = false, openHelpOnDenied = false) {
+      if (!navigator.geolocation) return;
+
+      if (fromUserGesture) {
+        if (gpsRequestInFlight && (Date.now() - gpsRequestStartedAt) < GPS_INFLIGHT_MAX_MS) return;
+        gpsRequestInFlight = true;
+        gpsRequestStartedAt = Date.now();
+        // Gọi getCurrentPosition ĐỒNG BỘ trực tiếp trong cú chạm để buộc Safari iOS bật hộp thoại "Cho phép Vị trí"
+        document.getElementById('btn-gps').classList.add('active');
+        if (locateLinkEl) locateLinkEl.classList.add('locating');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            gpsRequestInFlight = false;
+            handleGpsSuccess(pos);
+            if (watchId === null) startGPSWatch(true);
+          },
+          (err) => {
+            gpsRequestInFlight = false;
+            if (err && err.code === 1) {
+              handleGpsError(err, true, openHelpOnDenied);
+            } else {
+              // Nếu timeout lần đầu (trong cabin tàu), vẫn duy trì luồng watchPosition để tự bắt vệ tinh
+              if (watchId === null) startGPSWatch(true);
+              handleGpsError(err, true, false);
+            }
+          },
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
+        );
+      } else {
+        startGPSWatch(false);
+      }
+    }
+
+    function initGPSOnLoad() {
+      if (!navigator.geolocation) return;
+
+      // Tránh gọi GPS khi Safari vừa chuyển từ Zalo sang mà tab chưa hoàn tất hiển thị (tránh lỗi code=1 giả)
+      if (document.visibilityState && document.visibilityState !== 'visible') {
+        awaitingVisibleForGps = true;
+        return;
+      }
+
+      if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+        navigator.permissions.query({ name: 'geolocation' })
+          .then((status) => {
+            geoPermStatusObj = status;
+            cachedGeoPermState = status.state;
+            status.onchange = () => {
+              cachedGeoPermState = status.state;
+              if (status.state === 'granted' && watchId === null) {
+                document.getElementById('gps-help-modal').classList.remove('open');
+                startGPSWatch(false);
+              }
+            };
+            if (status.state === 'granted') {
+              startGPSWatch(false);
+            } else if (status.state === 'denied') {
+              showGpsDeniedBanner();
+            } else {
+              // state === 'prompt': trên Safari mở bằng trình duyệt (không phải App Màn hình chính),
+              // thử nhẹ watchPosition nhưng nếu WebKit đòi User Gesture thì chuyển sang nút chạm 1 lần mượt mà
+              startGPSWatch(false);
+            }
+          })
+          .catch(() => {
+            startGPSWatch(false);
+          });
+      } else {
+        startGPSWatch(false);
+      }
+    }
+
+    // Tự khởi động / khôi phục GPS khi người dùng quay lại tab (ví dụ sau khi bật quyền trong Cài đặt Safari/iOS)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (awaitingVisibleForGps && disclaimerAccepted && watchId === null) {
+        awaitingVisibleForGps = false;
+        initGPSOnLoad();
+        return;
+      }
+      if (disclaimerAccepted && watchId === null && navigator.permissions && typeof navigator.permissions.query === 'function') {
+        navigator.permissions.query({ name: 'geolocation' }).then((st) => {
+          cachedGeoPermState = st.state;
+          if (st.state === 'granted' && watchId === null) {
+            document.getElementById('gps-help-modal').classList.remove('open');
+            startGPSWatch(false);
+          }
+        }).catch(() => {});
+      }
+    });
+
+    // Cho phép chạm trực tiếp lên thanh trạng thái GPS để bật ngay hoặc mở hướng dẫn nhanh
+    document.getElementById('alert-banner').onclick = () => {
+      if (gpsBannerActionMode === 'request' || gpsBannerActionMode === 'stale') {
+        centerOnNextGps = true;
+        requestGPS(true, true);
+      } else if (gpsBannerActionMode === 'help') {
+        openGpsHelpModal();
+      }
+    };
+
+    document.getElementById('btn-gps-help-close').onclick = () => {
+      document.getElementById('gps-help-modal').classList.remove('open');
+    };
+    document.getElementById('btn-gps-help-retry').onclick = () => {
+      document.getElementById('gps-help-modal').classList.remove('open');
+      centerOnNextGps = true;
+      requestGPS(true, false);
+    };
+    document.getElementById('gps-help-modal').onclick = (e) => {
+      if (e.target.id === 'gps-help-modal') e.target.classList.remove('open');
+    };
+
+    function goToCurrentLocation() {
+      if (!navigator.geolocation) {
+        alert('Thiết bị không hỗ trợ định vị GPS.');
+        return;
+      }
+
+      // Nếu luồng GPS đang chạy sẵn và đã có tọa độ thực tế, đưa bản đồ về ngay lập tức
+      if (watchId !== null && lastRealGpsPos) {
+        if (locateLinkEl) locateLinkEl.classList.remove('locating');
+        map.setView([lastRealGpsPos.lat, lastRealGpsPos.lng], Math.max(map.getZoom(), 13));
+        return;
+      }
+
+      centerOnNextGps = true;
+      if (lastRealGpsPos) {
+        map.setView([lastRealGpsPos.lat, lastRealGpsPos.lng], Math.max(map.getZoom(), 13));
+      }
+
+      // Luôn gọi requestGPS(true) đồng bộ trong cú chạm (nếu đang bị chặn thực sự sẽ mở hướng dẫn nhanh)
+      const shouldShowHelpIfStillDenied = (cachedGeoPermState === 'denied');
+      requestGPS(true, shouldShowHelpIfStillDenied);
+    }
+
+    // Các nút điều khiển
+    document.getElementById('btn-routes').onclick = () => {
+      document.getElementById('routes-modal').classList.add('open');
+    };
+    document.getElementById('btn-close-routes').onclick = () => {
+      document.getElementById('routes-modal').classList.remove('open');
+    };
+    document.getElementById('btn-gps').onclick = () => {
+      goToCurrentLocation();
+    };
+    document.getElementById('btn-night').onclick = () => {
+      document.body.classList.toggle('night-mode');
+      document.getElementById('btn-night').classList.toggle('active');
+    };
+
+    // Hộp thoại Hướng dẫn thêm vào Màn hình chính (tự nhận diện iOS / Android)
+    function switchGuideTab(tab) {
+      const isUsage = (tab === 'usage');
+      document.getElementById('tab-guide-usage').classList.toggle('active', isUsage);
+      document.getElementById('guide-panel-usage').classList.toggle('active', isUsage);
+      const isIos = (tab === 'ios');
+      const isAndroid = (tab === 'android');
+      const isGmaps = (tab === 'gmaps');
+      document.getElementById('tab-guide-ios').classList.toggle('active', isIos);
+      document.getElementById('tab-guide-android').classList.toggle('active', isAndroid);
+      document.getElementById('tab-guide-gmaps').classList.toggle('active', isGmaps);
+      document.getElementById('guide-panel-ios').classList.toggle('active', isIos);
+      document.getElementById('guide-panel-android').classList.toggle('active', isAndroid);
+      document.getElementById('guide-panel-gmaps').classList.toggle('active', isGmaps);
+      const scrollEl = document.getElementById('guide-scroll-body');
+      if (scrollEl) scrollEl.scrollTop = 0;
+    }
+
+    function openGuideModal(defaultTab) {
+      closeInstallCallout(false);
+      const env = detectClientEnv();
+      document.getElementById('tag-ios').classList.toggle('show', env.isIOS);
+      document.getElementById('tag-android').classList.toggle('show', env.isAndroid);
+      switchGuideTab(defaultTab || (env.isAndroid ? 'android' : 'ios'));
+      document.getElementById('guide-modal').classList.add('open');
+    }
+
+    document.getElementById('btn-guide').onclick = () => {
+      openGuideModal('usage');   // v1.9.7: nút Hướng dẫn mở thẻ Sử dụng; gợi ý cài đặt vẫn mở thẻ iOS/Android
+    };
+    document.getElementById('btn-close-guide').onclick = () => {
+      document.getElementById('guide-modal').classList.remove('open');
+    };
+    document.getElementById('tab-guide-usage').onclick = () => switchGuideTab('usage');
+    document.getElementById('tab-guide-ios').onclick = () => switchGuideTab('ios');
+    document.getElementById('tab-guide-android').onclick = () => switchGuideTab('android');
+    document.getElementById('tab-guide-gmaps').onclick = () => switchGuideTab('gmaps');
+    document.getElementById('btn-pwa-install').onclick = () => {
+      triggerNativePwaInstall();
+    };
+
+    document.getElementById('btn-sos').onclick = () => {
+      openSosModal();
+    };
+    document.getElementById('btn-close-sos').onclick = () => {
+      document.getElementById('sos-modal').classList.remove('open');
+    };
+    document.getElementById('routes-modal').onclick = (e) => {
+      if (e.target.id === 'routes-modal') e.target.classList.remove('open');
+    };
+    document.getElementById('sos-modal').onclick = (e) => {
+      if (e.target.id === 'sos-modal') e.target.classList.remove('open');
+    };
+    document.getElementById('guide-modal').onclick = (e) => {
+      if (e.target.id === 'guide-modal') e.target.classList.remove('open');
+    };
+    document.getElementById('disclaimer-modal').onclick = (e) => {
+      if (e.target.id === 'disclaimer-modal' && !isFirstDisclaimerFlow) {
+        e.target.classList.remove('open');
+      }
+    };
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.getElementById('routes-modal').classList.remove('open');
+        document.getElementById('sos-modal').classList.remove('open');
+        document.getElementById('guide-modal').classList.remove('open');
+        document.getElementById('gps-help-modal').classList.remove('open');
+        if (!isFirstDisclaimerFlow) {
+          document.getElementById('disclaimer-modal').classList.remove('open');
+        }
+        closeInstallCallout(false);
+        if (measureModeActive) toggleMeasureMode(false);
+      }
+    });
+    document.getElementById('btn-toggle-hud').onclick = (e) => {
+      const dock = document.getElementById('bottom-dock');
+      const collapsed = dock.classList.toggle('hud-collapsed');
+      e.currentTarget.innerText = collapsed ? '▴' : '▾';
+      setTimeout(() => { map.invalidateSize(); positionInstallCallout(); }, 60);
+    };
+
+
+
+    // Cập nhật trạng thái Online/Offline
+    function updateNet() {
+      document.getElementById('val-net').innerText = navigator.onLine ? 'Online' : 'Đang chạy Offline';
+    }
+    window.addEventListener('online', updateNet);
+    window.addEventListener('offline', updateNet);
+    updateNet();
+
+    // Tự vẽ lại kích thước bản đồ khi xoay ngang/dọc điện thoại
+    window.addEventListener('resize', () => {
+      setTimeout(() => map.invalidateSize(), 120);
+    });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => map.invalidateSize(), 200);
+    });
+
+    // 8. Công cụ Đo khoảng cách hàng hải (Hải lý / Mét / Km & Góc phương vị - tối ưu kéo mượt trên cảm ứng)
+    let measureModeActive = false;
+    let measurePoints = [];
+    const measureGeometryGroup = L.layerGroup().addTo(map);
+    const measureMarkersGroup = L.layerGroup().addTo(map);
+    let measurePolyline = null;
+    let measurePreviewLine = null;
+
+    function formatDistDual(meters) {
+      const nm = (meters / 1852).toFixed(2).replace('.', ',');
+      if (meters < 1000) {
+        return `${nm} hải lý (${Math.round(meters)} m)`;
+      }
+      const km = (meters / 1000).toFixed(2).replace('.', ',');
+      return `${nm} hải lý (${km} km)`;
+    }
+
+    function formatCardinal(deg) {
+      const dirs = ['B', 'ĐB', 'Đ', 'ĐN', 'N', 'TN', 'T', 'TB'];
+      return dirs[Math.round(deg / 45) % 8];
+    }
+
+    function updateMeasureGeometry() {
+      measureGeometryGroup.clearLayers();
+      measurePolyline = null;
+      measurePreviewLine = null;
+
+      const totalEl = document.getElementById('measure-total-text');
+      const bearingEl = document.getElementById('measure-bearing-text');
+      const hintEl = document.getElementById('measure-hint-text');
+
+      if (!measurePoints.length) {
+        totalEl.innerText = '📏 Tổng: 0,00 hải lý (0 m)';
+        bearingEl.innerText = 'Hướng: --';
+        hintEl.innerText = 'Chạm lên bản đồ để chọn điểm đo (hoặc bấm "📍 Từ tàu")';
+        return;
+      }
+
+      if (measurePoints.length === 1) {
+        const p0 = measurePoints[0];
+        totalEl.innerText = '📏 Đã chọn điểm xuất phát (1 điểm)';
+        bearingEl.innerText = `${toDMS(p0.lat, true)} ${toDMS(p0.lng, false)}`;
+        hintEl.innerText = 'Chạm điểm tiếp theo trên bản đồ để xem khoảng cách';
+        return;
+      }
+
+      hintEl.innerText = `Đã nối ${measurePoints.length} điểm • Kéo chấm tròn để chỉnh vị trí`;
+
+      measurePolyline = L.polyline(measurePoints, {
+        color: '#38bdf8',
+        weight: 3.5,
+        dashArray: '8, 6',
+        interactive: false
+      }).addTo(measureGeometryGroup);
+
+      let totalMeters = 0;
+      let lastBearing = null;
+
+      for (let i = 1; i < measurePoints.length; i++) {
+        const prev = measurePoints[i - 1];
+        const pt = measurePoints[i];
+        const segCalc = calcSegmentMetersAndBearing(prev.lat, prev.lng, pt.lat, pt.lng);
+        const segMeters = segCalc.meters;
+        totalMeters += segMeters;
+        lastBearing = segCalc.bearing;
+
+        const midLat = (prev.lat + pt.lat) / 2;
+        const midLng = (prev.lng + pt.lng) / 2;
+        const segNM = (segMeters / 1852).toFixed(2).replace('.', ',');
+        const segShort = segMeters < 1000
+          ? `${segNM} NM (${Math.round(segMeters)}m)`
+          : `${segNM} NM (${(segMeters / 1000).toFixed(1).replace('.', ',')}km)`;
+
+        L.marker([midLat, midLng], {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'measure-seg-wrap',
+            html: `<div class="measure-seg-label">${segShort}</div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0]
+          })
+        }).addTo(measureGeometryGroup);
+      }
+
+      totalEl.innerText = `📏 Tổng: ${formatDistDual(totalMeters)}`;
+      const degRounded = Math.round(lastBearing);
+      bearingEl.innerText = `Hướng: ${degRounded}° (${formatCardinal(degRounded)})`;
+    }
+
+    function redrawMeasure() {
+      measureMarkersGroup.clearLayers();
+      for (let i = 0; i < measurePoints.length; i++) {
+        const pt = measurePoints[i];
+        const isStart = (i === 0);
+        const isEnd = (i === measurePoints.length - 1 && measurePoints.length > 1);
+        const cls = isStart ? 'measure-point-icon start' : (isEnd ? 'measure-point-icon end' : 'measure-point-icon');
+
+        const marker = L.marker(pt, {
+          draggable: true,
+          icon: L.divIcon({
+            className: '',
+            html: `<div class="${cls}"></div>`,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7]
+          })
+        }).addTo(measureMarkersGroup);
+
+        marker.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+        });
+        marker.on('drag', (ev) => {
+          measurePoints[i] = ev.target.getLatLng();
+          updateMeasureGeometry();
+        });
+      }
+      updateMeasureGeometry();
+    }
+
+    function addMeasurePoint(latlng) {
+      if (!measureModeActive) return;
+      measurePoints.push(L.latLng(latlng.lat, latlng.lng));
+      redrawMeasure();
+    }
+
+    function toggleMeasureMode(forceState) {
+      measureModeActive = (typeof forceState === 'boolean') ? forceState : !measureModeActive;
+      const bar = document.getElementById('measure-bar');
+      const mapEl = document.getElementById('map');
+
+      if (measureModeActive) {
+        clearPipelineSelection();
+        map.closePopup();
+        map.doubleClickZoom.disable();
+        bar.classList.add('open');
+        mapEl.classList.add('measure-cursor');
+        if (measureLinkEl) measureLinkEl.classList.add('active');
+        redrawMeasure();
+      } else {
+        map.doubleClickZoom.enable();
+        bar.classList.remove('open');
+        mapEl.classList.remove('measure-cursor');
+        if (measureLinkEl) measureLinkEl.classList.remove('active');
+        measurePoints = [];
+        measureMarkersGroup.clearLayers();
+        measureGeometryGroup.clearLayers();
+        measurePolyline = null;
+        measurePreviewLine = null;
+      }
+    }
+
+    map.on('click', (e) => {
+      if (measureModeActive) {
+        addMeasurePoint(e.latlng);
+      }
+    });
+
+    map.on('mousemove', (e) => {
+      if (!measureModeActive || !measurePoints.length) return;
+      const lastPt = measurePoints[measurePoints.length - 1];
+      if (!measurePreviewLine) {
+        measurePreviewLine = L.polyline([lastPt, e.latlng], {
+          color: '#facc15',
+          weight: 2,
+          dashArray: '4, 6',
+          opacity: 0.85,
+          interactive: false
+        }).addTo(measureGeometryGroup);
+      } else {
+        measurePreviewLine.setLatLngs([lastPt, e.latlng]);
+      }
+    });
+
+    document.getElementById('btn-measure-gps').onclick = () => {
+      if (boatMarker) {
+        const ll = boatMarker.getLatLng();
+        addMeasurePoint(ll);
+        map.panTo(ll);
+      } else if (lastRealGpsPos) {
+        const ll = L.latLng(lastRealGpsPos.lat, lastRealGpsPos.lng);
+        addMeasurePoint(ll);
+        map.panTo(ll);
+      } else {
+        alert('Chưa có tín hiệu GPS của tàu. Hãy bật GPS hoặc chạm trực tiếp lên bản đồ để chọn điểm.');
+      }
+    };
+
+    document.getElementById('btn-measure-undo').onclick = () => {
+      if (measurePoints.length > 0) {
+        measurePoints.pop();
+        redrawMeasure();
+      }
+    };
+
+    document.getElementById('btn-measure-clear').onclick = () => {
+      measurePoints = [];
+      redrawMeasure();
+    };
+
+    document.getElementById('btn-measure-close').onclick = () => {
+      toggleMeasureMode(false);
+    };
+  </script>
+</body>
+</html>
